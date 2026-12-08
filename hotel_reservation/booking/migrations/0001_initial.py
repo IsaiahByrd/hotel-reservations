@@ -24,6 +24,7 @@ class Migration(migrations.Migration):
                 ('num_guests', models.IntegerField()),
                 ('guest', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, to=settings.AUTH_USER_MODEL)),
                 ('room', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, to='rooms.room')),
+                ('room_type', models.ForeignKey(on_delete=models.PROTECT, to='rooms.roomtype')),
             ],
             options={
                 'constraints': [models.CheckConstraint(condition=models.Q(('check_out__gt', models.F('check_in'))), name='check_out_after_check_in', violation_error_message='Check out date must be after check in date.'), models.UniqueConstraint(fields=('room', 'check_in', 'check_out'), name='unique_booking_dates', violation_error_message='Booking dates must be unique.')],
