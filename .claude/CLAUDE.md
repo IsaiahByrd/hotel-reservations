@@ -10,7 +10,7 @@ Django 6 hotel reservation system (early stage: models and migrations only; no v
 
 All Django commands run from `hotel_reservation/` (where `manage.py` lives; apps are imported as top-level modules like `rooms`, not `hotel_reservation.rooms`).
 
-Uses uv; the venv is `.venv/` at the repo root. Add deps with `uv add`, not by editing `pyproject.toml`.
+Uses uv; the venv is `.venv/` at the repo root. Add deps with `uv add`, not by editing `pyproject.toml`. A repo-root `.env` with the `DB_*` variables must exist before any `manage.py` command (see Architecture).
 
 ```bash
 uv sync --extra test                         # from repo root
@@ -27,7 +27,7 @@ uv run python manage.py test booking.tests.SomeTestCase.test_name   # single tes
 
 ## Architecture
 
-- `project/` holds settings, root URLconf, ASGI/WSGI. Database is currently SQLite (`db.sqlite3`, gitignored), though `psycopg` and `python-dotenv` are dependencies, so a PostgreSQL/`.env` switch is expected.
+- `project/` holds settings, root URLconf, ASGI/WSGI. Database is PostgreSQL (`psycopg`); connection settings come from the repo-root `.env` (loaded with `python-dotenv`; copy `.env.example`). `DB_NAME`, `DB_USER`, `DB_PASSWORD` are required (`KeyError` at startup if missing); `DB_HOST`/`DB_PORT` default to `localhost`/`5432`. The database and role are created by hand in pgAdmin, not by scripts. `manage.py test` creates a `test_<DB_NAME>` database, so the role needs `CREATEDB`.
 - `AUTH_USER_MODEL = 'accounts.User'` (custom `AbstractUser`). Reference users via `settings.AUTH_USER_MODEL`, never `django.contrib.auth.models.User`.
 - Apps and their relationships:
   - `accounts`: `User` (unique username/email constraints), `UserProfile`, `UserPreferences` (JSON field), both FK to `User`.
