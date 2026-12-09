@@ -17,6 +17,7 @@ uv sync --extra test                         # from repo root
 cd hotel_reservation
 uv run python manage.py makemigrations       # after any model change; commit the migration
 uv run python manage.py migrate
+uv run python manage.py createsuperuser
 uv run python manage.py runserver
 uv run python manage.py test                 # all tests
 uv run python manage.py test booking.tests.SomeTestCase.test_name   # single test
