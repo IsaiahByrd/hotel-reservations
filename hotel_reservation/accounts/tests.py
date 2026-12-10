@@ -1,7 +1,10 @@
-from django.test import TestCase
+from datetime import date, timedelta
 
-from .models import User
-from .serializers import UserSerializer
+from django.test import TestCase
+from rest_framework import serializers
+
+from .models import User, UserPreferences, UserProfile
+from .serializers import UserPreferencesSerializer, UserProfileSerializer, UserSerializer
 
 
 def build_registration_payload(**overrides):
@@ -58,3 +61,61 @@ class UserSerializerTests(TestCase):
 
         existing_user.refresh_from_db()
         self.assertTrue(existing_user.check_password("Another-Quiet-Meadow9"))
+
+
+class UserProfileSerializerTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(username="owner", email="owner@example.com", password="x")
+        self.other_user = User.objects.create_user(username="other", email="other@example.com", password="x")
+
+    def test_valid_data_creates_profile_for_owner_and_ignores_input_user(self):
+        serializer = UserProfileSerializer(
+            data={"user": self.other_user.pk, "city": "Austin", "date_of_birth": "1990-05-01"}
+        )
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        created_profile = serializer.save(user=self.owner)
+
+        self.assertEqual(created_profile.user, self.owner)
+        self.assertEqual(created_profile.city, "Austin")
+        self.assertFalse(UserProfile.objects.filter(user=self.other_user).exists())
+
+    def test_future_date_of_birth_is_rejected(self):
+        tomorrow = date.today() + timedelta(days=1)
+        serializer = UserProfileSerializer(data={"date_of_birth": tomorrow.isoformat()})
+
+        self.assertFalse(serializer.is_valid())
+        self.assertIn("date_of_birth", serializer.errors)
+
+    def test_second_profile_for_same_user_is_rejected(self):
+        UserProfile.objects.create(user=self.owner)
+        serializer = UserProfileSerializer(data={"city": "Austin"})
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+
+        with self.assertRaises(serializers.ValidationError):
+            serializer.save(user=self.owner)
+
+
+class UserPreferencesSerializerTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(username="owner", email="owner@example.com", password="x")
+
+    def test_object_preferences_are_saved(self):
+        serializer = UserPreferencesSerializer(data={"preferences": {"language": "en"}})
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        created_preferences = serializer.save(user=self.owner)
+
+        self.assertEqual(created_preferences.preferences, {"language": "en"})
+
+    def test_non_object_preferences_are_rejected(self):
+        serializer = UserPreferencesSerializer(data={"preferences": ["en"]})
+
+        self.assertFalse(serializer.is_valid())
+        self.assertIn("preferences", serializer.errors)
+
+    def test_second_preferences_for_same_user_is_rejected(self):
+        UserPreferences.objects.create(user=self.owner)
+        serializer = UserPreferencesSerializer(data={"preferences": {}})
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+
+        with self.assertRaises(serializers.ValidationError):
+            serializer.save(user=self.owner)

@@ -1,9 +1,11 @@
+from datetime import date
+
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from rest_framework import serializers
 
-from .models import User
+from .models import User, UserPreferences, UserProfile
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -68,3 +70,58 @@ class UserSerializer(serializers.ModelSerializer):
                 f"Could not update user '{instance.username}': username or email already exists."
             ) from exc
         return updated_user
+
+
+class UserProfileSerializer(serializers.ModelSerializer):
+    """ reads and writes a user's profile; the owner is passed in via save(user=request.user) """
+
+    class Meta:
+        model = UserProfile
+        fields = ["user", "phone_number", "date_of_birth", "address",
+                  "city", "state", "postal_code", "country"]
+        # read-only so a client can't attach a profile to someone else's account
+        read_only_fields = ["user"]
+
+    def validate_date_of_birth(self, value):
+        """ rejects birth dates in the future """
+        if value is not None and value > date.today():
+            raise serializers.ValidationError(f"Date of birth {value} cannot be in the future.")
+        return value
+
+    def create(self, validated_data):
+        """ creates the profile, turning a duplicate for the same user into a validation error """
+        try:
+            # savepoint so the failed insert doesn't break an enclosing transaction
+            with transaction.atomic():
+                return super().create(validated_data)
+        except IntegrityError as exc:
+            raise serializers.ValidationError(
+                f"User '{validated_data['user'].username}' already has a profile."
+            ) from exc
+
+
+class UserPreferencesSerializer(serializers.ModelSerializer):
+    """ reads and writes a user's preferences; the owner is passed in via save(user=request.user) """
+
+    class Meta:
+        model = UserPreferences
+        fields = ["user", "preferences"]
+        read_only_fields = ["user"]
+
+    def validate_preferences(self, value):
+        """ only accepts a JSON object (or null), so preferences can be looked up by key """
+        if value is not None and not isinstance(value, dict):
+            raise serializers.ValidationError(
+                f"Preferences must be a JSON object, got {type(value).__name__}."
+            )
+        return value
+
+    def create(self, validated_data):
+        """ creates the preferences, turning a duplicate for the same user into a validation error """
+        try:
+            with transaction.atomic():
+                return super().create(validated_data)
+        except IntegrityError as exc:
+            raise serializers.ValidationError(
+                f"User '{validated_data['user'].username}' already has preferences."
+            ) from exc
