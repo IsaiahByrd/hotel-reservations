@@ -1,9 +1,15 @@
 from django.contrib.auth.models import AbstractUser
+from django.contrib.auth.validators import UnicodeUsernameValidator
+from django.core.validators import MinLengthValidator
 from django.db import models
 
 
 class User(AbstractUser):
-    username = models.CharField(max_length=50)
+    # restores the character rules AbstractUser.username had, plus a minimum length
+    username = models.CharField(
+        max_length=50,
+        validators=[UnicodeUsernameValidator(), MinLengthValidator(3)],
+    )
     email = models.EmailField()
     first_name = models.CharField(max_length=100)
     last_name = models.CharField(max_length=100)
