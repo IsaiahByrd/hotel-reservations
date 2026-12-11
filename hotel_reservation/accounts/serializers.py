@@ -2,14 +2,13 @@ from datetime import date
 
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import IntegrityError, transaction
 from rest_framework import serializers
 
 from .models import User, UserPreferences, UserProfile
 
 
 class UserSerializer(serializers.ModelSerializer):
-    """ reads, registers and updates users; username/name rules come from the model fields """
+    """ validates user input; username/name rules come from the model fields, saving is done in services.py """
 
     password = serializers.CharField(write_only=True, style={"input_type": "password"})
 
@@ -46,34 +45,10 @@ class UserSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"password": exc.messages}) from exc
         return attrs
 
-    def create(self, validated_data):
-        """ creates the user through create_user so the password is hashed """
-        try:
-            return User.objects.create_user(**validated_data)
-        except IntegrityError as exc:
-            # a concurrent request can claim the username/email after validation passed
-            raise serializers.ValidationError(
-                f"Could not create user '{validated_data.get('username')}': username or email already exists."
-            ) from exc
-
-    def update(self, instance, validated_data):
-        """ updates fields, hashing the password instead of storing it raw """
-        new_password = validated_data.pop("password", None)
-        try:
-            updated_user = super().update(instance, validated_data)
-            if new_password is not None:
-                # hash the password and save it
-                updated_user.set_password(new_password)
-                updated_user.save(update_fields=["password"])
-        except IntegrityError as exc:
-            raise serializers.ValidationError(
-                f"Could not update user '{instance.username}': username or email already exists."
-            ) from exc
-        return updated_user
 
 
 class UserProfileSerializer(serializers.ModelSerializer):
-    """ reads and writes a user's profile; the owner is passed in via save(user=request.user) """
+    """ validates profile input; the owner comes from the request and saving is done in services.py """
 
     class Meta:
         model = UserProfile
@@ -88,20 +63,10 @@ class UserProfileSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(f"Date of birth {value} cannot be in the future.")
         return value
 
-    def create(self, validated_data):
-        """ creates the profile, turning a duplicate for the same user into a validation error """
-        try:
-            # savepoint so the failed insert doesn't break an enclosing transaction
-            with transaction.atomic():
-                return super().create(validated_data)
-        except IntegrityError as exc:
-            raise serializers.ValidationError(
-                f"User '{validated_data['user'].username}' already has a profile."
-            ) from exc
 
 
 class UserPreferencesSerializer(serializers.ModelSerializer):
-    """ reads and writes a user's preferences; the owner is passed in via save(user=request.user) """
+    """ validates preferences input; the owner comes from the request and saving is done in services.py """
 
     class Meta:
         model = UserPreferences
@@ -115,13 +80,3 @@ class UserPreferencesSerializer(serializers.ModelSerializer):
                 f"Preferences must be a JSON object, got {type(value).__name__}."
             )
         return value
-
-    def create(self, validated_data):
-        """ creates the preferences, turning a duplicate for the same user into a validation error """
-        try:
-            with transaction.atomic():
-                return super().create(validated_data)
-        except IntegrityError as exc:
-            raise serializers.ValidationError(
-                f"User '{validated_data['user'].username}' already has preferences."
-            ) from exc
