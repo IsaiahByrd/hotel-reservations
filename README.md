@@ -38,4 +38,4 @@ A hotel reservation platform with a Django REST Framework API, a PostgreSQL data
 - Log in at `POST /_allauth/app/v1/auth/login` (username or email, plus password). The tokens are returned in `meta`.
 - Log out at `DELETE /_allauth/app/v1/auth/session`. A 401 response means the logout succeeded.
 - Tokens are signed with RS256 using `JWT_PRIVATE_KEY`. Locally it lives in `.env`; in production it lives in AWS Secrets Manager.
-- Every `/api/` endpoint requires login unless its view opts out. Registration (`POST /api/accounts/register/`) is the only one that does.
+- Every `/api/` endpoint requires login unless its view opts out. Registration (`POST /api/v1/accounts/register/`) is the only one that does.
