@@ -33,11 +33,6 @@ class Booking(models.Model):
                 name="check_out_after_check_in",
                 violation_error_message="Check out date must be on or after check in date."
             ),
-            models.UniqueConstraint(
-                name="unique_booking_dates",
-                fields=["room", "check_in", "check_out"],
-                violation_error_message="Booking dates must be unique."
-            ),
             models.CheckConstraint(
                 condition=models.Q(total_price__gte=0),
                 name="total_price_non_negative",
