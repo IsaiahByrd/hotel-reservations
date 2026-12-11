@@ -10,7 +10,7 @@ class Migration(migrations.Migration):
     initial = True
 
     dependencies = [
-        ('booking', '0005_alter_booking_guest'),
+        ('booking', '0006_alter_booking_guest'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

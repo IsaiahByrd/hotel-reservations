@@ -8,7 +8,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('booking', '0004_remove_booking_check_out_after_check_in_and_more'),
+        ('booking', '0005_remove_booking_unique_booking_dates'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
