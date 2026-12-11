@@ -3,6 +3,7 @@ from decimal import Decimal
 
 from django.db import IntegrityError, transaction
 from django.db.models import Exists, OuterRef
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
 from booking.models import Booking
@@ -82,6 +83,11 @@ def create_booking(guest, room_type: RoomType, check_in: date, check_out: date, 
             # room was just taken, try the next one
 
     raise RoomUnavailable(f"No {room_type.name} rooms are available for those dates.")
+
+
+def get_booking(pk: int) -> Booking:
+    """ Get a booking by id or raise a 404. """
+    return get_object_or_404(Booking, pk=pk)
 
 
 def cancel_booking(booking: Booking) -> Booking:
