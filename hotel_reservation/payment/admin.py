@@ -1,3 +1,5 @@
 from django.contrib import admin
 
-# Register your models here.
+from .models import Payment, PaymentMethod, Receipt, Refund, StripeCustomer
+
+admin.site.register([Payment, PaymentMethod, Receipt, Refund, StripeCustomer])
