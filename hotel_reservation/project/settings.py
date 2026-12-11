@@ -43,6 +43,9 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    'django.contrib.postgres',
+
+    'rest_framework',
 
     'rest_framework',
     'allauth',
@@ -63,7 +66,10 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+  
     'allauth.account.middleware.AccountMiddleware',
+
+    'rooms.middleware.RoomConstraintErrorMiddleware',
 ]
 
 ROOT_URLCONF = 'project.urls'

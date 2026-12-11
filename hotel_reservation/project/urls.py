@@ -24,4 +24,7 @@ urlpatterns = [
     path('_allauth/', include('allauth.headless.urls')),
     # log in/out pages for the browsable API
     path('api-auth/', include('rest_framework.urls')),
+  
+    path('api/v1/rooms/', include('rooms.urls')),
+    path('api/v1/bookings/', include('booking.urls')),
 ]
