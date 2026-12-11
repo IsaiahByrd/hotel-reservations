@@ -1,45 +1,192 @@
-from django.http import JsonResponse
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import IsAdminUser
-from rest_framework.status import HTTP_200_OK, HTTP_201_CREATED
+from rest_framework.response import Response
+from rest_framework.status import HTTP_200_OK, HTTP_201_CREATED, HTTP_204_NO_CONTENT
 
+from accounts.permissions import IsGuest
 from . import services
-from accounts.permissions import IsGuest, IsManager, IsAdministrator
+from .permissions import CanManageRooms
 
 
-# GET /api/v1/rooms/dashboard/
-@api_view(["GET"])
-@permission_classes([IsGuest | IsManager | IsAdministrator | IsAdminUser]) # enforce group permission or admin superuser
-def view_all_rooms(request):
-    """ View to search all available rooms. """
-
-    is_guest = IsGuest().has_permission(request=request, view=None)
-
-    if is_guest: # Guest access to view open rooms
-        return JsonResponse({"rooms": services.search_rooms()}, status=HTTP_200_OK)
-    else: # Hotel Manager access to viewing or filtering on all open or closed rooms
-        # optional filter for only the open rooms; true for open, false for occupied, unset for all rooms
-        available = request.query_params.get("available")
-        if available is not None:
-            available = available.lower() == "true" # convert from string query param to bool
-
-        return JsonResponse({"rooms": services.search_rooms(available, guest=False)}, status=HTTP_200_OK)
+def _request_context(request):
+    return {"request": request}
 
 
-# GET /api/v1/rooms/{num}/
-@api_view(["GET"])
-@permission_classes([IsGuest | IsManager | IsAdministrator | IsAdminUser])
-def search_room(request, room_num: int):
-    """ Guest view to search a specific room. """
+@api_view(["GET", "POST"])
+@permission_classes([CanManageRooms])
+def list_or_create_rooms(request):
+    """ List rooms or create one. Optional filtering by availability for staff. """
 
-    return JsonResponse(services.search_room_by_num(room_num), status=HTTP_200_OK)
+    context = _request_context(request)
+    if request.method == "GET":
+        is_guest = IsGuest().has_permission(request=request, view=None)
+
+        if is_guest:
+            rooms = services.list_rooms(context=context)
+        else:
+            available = request.query_params.get("available") # optional param to view open/closed rooms
+            room_num = request.query_params.get("num") # optional param to view a room on room_number
+            if available is not None:
+                available = available.lower() == "true"
+
+            rooms = services.list_rooms(available=available, room_num=room_num, guest=False, context=context)
+
+        return Response(rooms, status=HTTP_200_OK)
+    else: # POST
+        room = services.create_room(request.data, context=context)
+        return Response(room, status=HTTP_201_CREATED)
 
 
-# POST /api/v1/rooms/
-@api_view(["POST"])
-@permission_classes([IsManager | IsAdministrator | IsAdminUser])
-def create_room(request):
-    """ Manager view to create a room. """
+@api_view(["GET", "PUT", "PATCH", "DELETE"])
+@permission_classes([CanManageRooms])
+def manage_room_details(request, pk: int):
+    """ View or manage a room by its room number. """
 
-    body = request.data
-    return JsonResponse(services.create_room(body), status=HTTP_201_CREATED)
+    context = _request_context(request)
+    if request.method == "GET":
+        is_guest = IsGuest().has_permission(request=request, view=None)
+        room = services.get_room(pk, guest=is_guest, context=context)
+        return Response(room, status=HTTP_200_OK)
+    elif request.method == "DELETE":
+        services.delete_room(pk)
+        return Response(status=HTTP_204_NO_CONTENT)
+    else: # PUT or PATCH
+        room = services.update_room(
+            pk,
+            request.data,
+            partial=request.method == "PATCH",
+            context=context,
+        )
+        return Response(room, status=HTTP_200_OK)
+
+
+@api_view(["GET", "POST"])
+@permission_classes([CanManageRooms])
+def list_or_create_room_types(request):
+    """ List room types or create one. """
+
+    context = _request_context(request)
+    if request.method == "GET":
+        room_types = services.list_room_types(context=context)
+        return Response(room_types, status=HTTP_200_OK)
+
+    room_type = services.create_room_type(request.data, context=context)
+    return Response(room_type, status=HTTP_201_CREATED)
+
+
+@api_view(["GET", "PUT", "PATCH", "DELETE"])
+@permission_classes([CanManageRooms])
+def manage_room_type_details(request, pk: int):
+    """ View, update, or delete a room type. """
+
+    context = _request_context(request)
+    if request.method == "GET":
+        room_type = services.get_room_type(pk, context=context)
+        return Response(room_type, status=HTTP_200_OK)
+    elif request.method == "DELETE":
+        services.delete_room_type(pk)
+        return Response(status=HTTP_204_NO_CONTENT)
+    else: # PUT or PATCH
+        room_type = services.update_room_type(
+            pk,
+            request.data,
+            partial=request.method == "PATCH",
+            context=context,
+        )
+        return Response(room_type, status=HTTP_200_OK)
+
+
+@api_view(["GET", "POST"])
+@permission_classes([CanManageRooms])
+def list_or_create_amenities(request):
+    """ List amenities or create one. """
+
+    if request.method == "GET":
+        return Response(services.list_amenities(), status=HTTP_200_OK)
+    else: # POST
+        amenity = services.create_amenity(request.data)
+        return Response(amenity, status=HTTP_201_CREATED)
+
+
+@api_view(["GET", "PUT", "PATCH", "DELETE"])
+@permission_classes([CanManageRooms])
+def manage_amenity_details(request, pk: int):
+    """ View, update, or delete an amenity. """
+
+    if request.method == "GET":
+        return Response(services.get_amenity(pk), status=HTTP_200_OK)
+    elif request.method == "DELETE":
+        services.delete_amenity(pk)
+        return Response(status=HTTP_204_NO_CONTENT)
+    else: # PUT or PATCH
+        amenity = services.update_amenity(
+            pk,
+            request.data,
+            partial=request.method == "PATCH",
+        )
+        return Response(amenity, status=HTTP_200_OK)
+
+
+@api_view(["GET", "POST"])
+@permission_classes([CanManageRooms])
+def list_or_assign_room_type_amenities(request):
+    """ List room-type amenity assignments or create one. """
+
+    if request.method == "GET":
+        assignments = services.list_room_type_amenities()
+        return Response(assignments, status=HTTP_200_OK)
+    else: # POST
+        assignment = services.create_room_type_amenity(request.data)
+        return Response(assignment, status=HTTP_201_CREATED)
+
+
+@api_view(["GET", "PUT", "PATCH", "DELETE"])
+@permission_classes([CanManageRooms])
+def manage_room_type_amenity_details(request, pk: int):
+    """ View, update, or delete a room-type amenity assignment. """
+
+    if request.method == "GET":
+        assignment = services.get_room_type_amenity(pk)
+        return Response(assignment, status=HTTP_200_OK)
+    elif request.method == "DELETE":
+        services.delete_room_type_amenity(pk)
+        return Response(status=HTTP_204_NO_CONTENT)
+    else:
+        assignment = services.update_room_type_amenity(
+            pk,
+            request.data,
+            partial=request.method == "PATCH",
+        )
+        return Response(assignment, status=HTTP_200_OK)
+
+
+@api_view(["GET", "POST"])
+@permission_classes([CanManageRooms])
+def list_or_assign_room_type_prices(request):
+    """ List room-type prices or assign one. """
+
+    if request.method == "GET":
+        prices = services.list_room_type_prices()
+        return Response(prices, status=HTTP_200_OK)
+    else: # POST
+        price = services.create_room_type_price(request.data)
+        return Response(price, status=HTTP_201_CREATED)
+
+
+@api_view(["GET", "PUT", "PATCH", "DELETE"])
+@permission_classes([CanManageRooms])
+def manage_room_type_price_details(request, pk: int):
+    """ View, update, or delete a room-type price. """
+
+    if request.method == "GET":
+        price = services.get_room_type_price(pk)
+        return Response(price, status=HTTP_200_OK)
+    elif request.method == "DELETE":
+        services.delete_room_type_price(pk)
+        return Response(status=HTTP_204_NO_CONTENT)
+    else: # PUT or PATCH
+        price = services.update_room_type_price(
+            pk,
+            request.data,
+            partial=request.method == "PATCH",
+        )
+        return Response(price, status=HTTP_200_OK)

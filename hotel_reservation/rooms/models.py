@@ -1,3 +1,5 @@
+from django.contrib.postgres.constraints import ExclusionConstraint
+from django.contrib.postgres.fields import DateRangeField, RangeOperators
 from django.db import models
 
 
@@ -33,6 +35,15 @@ class RoomTypeAmenity(models.Model):
     room_type = models.ForeignKey(RoomType, on_delete=models.CASCADE)
     amenity = models.ForeignKey(Amenity, on_delete=models.CASCADE)
 
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                name="unique_amenities_per_room",
+                fields=["room_type", "amenity"],
+                violation_error_message="A room type cannot have duplicates of an amenity."
+            )
+        ]
+
 
 class RoomTypePrice(models.Model):
     """ Stores date-specific/seasonal pricing additions to the base price. """
@@ -54,11 +65,27 @@ class RoomTypePrice(models.Model):
                 condition=models.Q(end_date__gt=models.F("start_date")),
                 name="end_date_after_start_date",
                 violation_error_message="End date must be after start date."
+            ),
+            ExclusionConstraint(
+                name="exclude_overlapping_room_type_prices",
+                expressions=[
+                    (models.F("room_type"), RangeOperators.EQUAL),
+                    (
+                        models.Func(
+                            models.F("start_date"),
+                            models.F("end_date"),
+                            models.Value("[)"),
+                            function="DATERANGE",
+                            output_field=DateRangeField()
+                        ),
+                        RangeOperators.OVERLAPS
+                    )
+                ]
             )
         ]
 
 
 class Room(models.Model):
     room_type = models.ForeignKey(RoomType, on_delete=models.PROTECT)
-    room_number = models.CharField(max_length=10)
+    room_number = models.CharField(max_length=10, unique=True)
     available = models.BooleanField()
