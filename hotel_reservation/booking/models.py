@@ -1,4 +1,6 @@
 from django.conf import settings
+from django.contrib.postgres.constraints import ExclusionConstraint
+from django.contrib.postgres.fields import DateRangeField, RangeOperators
 from django.db import models
 
 from rooms.models import Room, RoomType
@@ -26,9 +28,10 @@ class Booking(models.Model):
     class Meta:
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(check_out__gt=models.F("check_in")),
+                # hotels operate on nights so a check-out day can be on the same day as another booking's check-in
+                condition=models.Q(check_out__gte=models.F("check_in")),
                 name="check_out_after_check_in",
-                violation_error_message="Check out date must be after check in date."
+                violation_error_message="Check out date must be on or after check in date."
             ),
             models.UniqueConstraint(
                 name="unique_booking_dates",
@@ -44,5 +47,24 @@ class Booking(models.Model):
                 condition=models.Q(num_guests__gt=0),
                 name="num_guests_one_or_more",
                 violation_error_message="Booking must be for at least one guest."
+            ),
+            # utilize postgres GIST to exclude overlapping bookings that normal constraint wouldn't catch
+            # e.g. 12/10/26 - 12/15/26 wouldn't exclude 12/11/26 - 12/14/26 with just a unique constraint
+            ExclusionConstraint(
+                name="exclude_overlapping_bookings",
+                expressions=[
+                    (models.F("room"), RangeOperators.EQUAL),
+                    (
+                        models.Func(
+                            models.F("check_in"),
+                            models.F("check_out"),
+                            models.Value("[)"),
+                            function="DATERANGE",
+                            output_field=DateRangeField()
+                        ),
+                        RangeOperators.OVERLAPS
+                    )
+                ],
+                condition=~models.Q(status="cancelled")
             )
         ]

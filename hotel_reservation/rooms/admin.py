@@ -1,3 +1,6 @@
 from django.contrib import admin
 
-# Register your models here.
+from .models import Room, RoomType, Amenity, RoomTypeAmenity, RoomTypePrice
+
+
+admin.site.register([Room, RoomType, Amenity, RoomTypeAmenity, RoomTypePrice])
