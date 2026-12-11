@@ -39,7 +39,11 @@ def available_room_types(check_in: date, check_out: date, num_guests: int):
     free_room = Room.objects.filter(room_type=OuterRef("pk"), available=True).exclude(
         id__in=overlapping_bookings(check_in, check_out).values("room_id")
     )
-    return RoomType.objects.filter(max_guests__gte=num_guests).filter(Exists(free_room))
+    return (
+        RoomType.objects.filter(max_guests__gte=num_guests)
+        .filter(Exists(free_room))
+        .order_by("base_price", "id")
+    )
 
 
 def calculate_price(room_type: RoomType, check_in: date, check_out: date) -> Decimal:
@@ -83,6 +87,14 @@ def create_booking(guest, room_type: RoomType, check_in: date, check_out: date, 
             # room was just taken, try the next one
 
     raise RoomUnavailable(f"No {room_type.name} rooms are available for those dates.")
+
+
+def list_bookings(guest=None):
+    """ Bookings by check-in date, newest first. Only the guest's own if a guest is given. """
+    bookings = Booking.objects.order_by("-check_in", "-id")
+    if guest is not None:
+        bookings = bookings.filter(guest=guest)
+    return bookings
 
 
 def get_booking(pk: int) -> Booking:
