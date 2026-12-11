@@ -18,7 +18,7 @@ from dotenv import load_dotenv
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# load database credentials from the repo-root .env (gitignored)
+# load database credentials and the JWT signing key from the repo-root .env (gitignored)
 load_dotenv(BASE_DIR.parent / '.env')
 
 
@@ -45,6 +45,9 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
 
     'rest_framework',
+    'allauth',
+    'allauth.account',
+    'allauth.headless',
 
     'accounts',
     'booking',
@@ -60,6 +63,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'allauth.account.middleware.AccountMiddleware',
 ]
 
 ROOT_URLCONF = 'project.urls'
@@ -98,6 +102,44 @@ DATABASES = {
 
 
 AUTH_USER_MODEL = 'accounts.User'
+
+AUTHENTICATION_BACKENDS = [
+    'django.contrib.auth.backends.ModelBackend',
+    # lets allauth log in by username or email
+    'allauth.account.auth_backends.AuthenticationBackend',
+]
+
+
+# allauth (headless: JSON API only, no allauth HTML pages)
+# https://docs.allauth.org/en/latest/headless/configuration.html
+
+ACCOUNT_LOGIN_METHODS = {'username', 'email'}
+HEADLESS_ONLY = True
+# 'app' clients authenticate with tokens in headers instead of cookies
+HEADLESS_CLIENTS = ('app',)
+HEADLESS_TOKEN_STRATEGY = 'allauth.headless.tokens.strategies.jwt.JWTTokenStrategy'
+# RS256 signing key; required, so a missing key fails at startup like the DB_* vars
+HEADLESS_JWT_PRIVATE_KEY = os.environ['JWT_PRIVATE_KEY']
+# defaults kept: 5 minute access token, 1 day refresh token, refresh token rotation on
+# also check the token's login session on every request, so logout, password changes
+# and user deletion revoke access tokens immediately instead of after they expire
+HEADLESS_JWT_STATEFUL_VALIDATION_ENABLED = True
+
+
+# Django REST Framework
+# https://www.django-rest-framework.org/api-guide/settings/
+
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'allauth.headless.contrib.rest_framework.authentication.JWTTokenAuthentication',
+        # keeps the browsable API login at /api-auth/ working
+        'rest_framework.authentication.SessionAuthentication',
+    ],
+    # endpoints are closed unless a view opts out (e.g. registration uses AllowAny)
+    'DEFAULT_PERMISSION_CLASSES': [
+        'rest_framework.permissions.IsAuthenticated',
+    ],
+}
 
 # Password validation
 # https://docs.djangoproject.com/en/6.1/ref/settings/#auth-password-validators

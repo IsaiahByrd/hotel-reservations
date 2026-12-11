@@ -20,6 +20,8 @@ from django.urls import include, path
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/accounts/', include('accounts.urls')),
+    # allauth headless auth API: login, token refresh, logout
+    path('_allauth/', include('allauth.headless.urls')),
     # log in/out pages for the browsable API
     path('api-auth/', include('rest_framework.urls')),
 ]
