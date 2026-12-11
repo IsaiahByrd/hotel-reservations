@@ -69,6 +69,7 @@ def update_user_with_profile_and_preferences(user, user_data=None, profile_data=
                 _apply_fields(preferences, preferences_data)
                 preferences.save()
     except IntegrityError as exc:
+        # a concurrent request can claim the username/email after the serializer validated it
         raise ValidationError(
             f"Could not update user '{user.username}': username or email already exists."
         ) from exc

@@ -2,6 +2,9 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from django.test import TestCase
+from django.urls import reverse
+from rest_framework import status
+from rest_framework.test import APIClient
 from rest_framework.exceptions import NotFound, ValidationError
 
 from booking.models import Booking
@@ -155,3 +158,157 @@ class AccountServicesTests(TestCase):
         with self.assertRaises(ValidationError):
             delete_user_with_profile_and_preferences(owner)
         self.assertTrue(User.objects.filter(pk=owner.pk).exists())
+
+
+class UserCreateViewTests(TestCase):
+    def setUp(self):
+        self.api_client = APIClient()
+        self.register_url = reverse("accounts:register")
+
+    def test_anonymous_user_can_register(self):
+        response = self.api_client.post(self.register_url, build_registration_payload(), format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        self.assertNotIn("password", response.data)
+        self.assertTrue(User.objects.get(username="jdoe").check_password("Tr1cky-Harbor-Lantern"))
+
+    def test_weak_password_returns_400(self):
+        response = self.api_client.post(
+            self.register_url, build_registration_payload(password="password"), format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("password", response.data)
+        self.assertFalse(User.objects.filter(username="jdoe").exists())
+
+
+class UserDetailViewTests(TestCase):
+    def setUp(self):
+        self.api_client = APIClient()
+        self.owner = User.objects.create_user(username="owner", email="owner@example.com", password="x")
+        self.other_user = User.objects.create_user(username="other", email="other@example.com", password="x")
+        UserProfile.objects.create(user=self.owner, city="Austin")
+
+    def detail_url(self, user_id):
+        """ builds the detail url for a user id """
+        return reverse("accounts:user-detail", kwargs={"user_id": user_id})
+
+    def test_user_can_view_themself(self):
+        self.api_client.force_authenticate(self.owner)
+        response = self.api_client.get(self.detail_url(self.owner.pk))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["user"]["username"], "owner")
+        self.assertEqual(response.data["profile"]["city"], "Austin")
+        self.assertIsNone(response.data["preferences"])
+        self.assertNotIn("password", response.data["user"])
+
+    def test_user_cannot_view_someone_else(self):
+        self.api_client.force_authenticate(self.other_user)
+        response = self.api_client.get(self.detail_url(self.owner.pk))
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_staff_can_view_anyone_and_gets_404_for_unknown_ids(self):
+        self.other_user.is_staff = True
+        self.other_user.save()
+        self.api_client.force_authenticate(self.other_user)
+
+        self.assertEqual(self.api_client.get(self.detail_url(self.owner.pk)).status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            self.api_client.get(self.detail_url(self.owner.pk + 1000)).status_code, status.HTTP_404_NOT_FOUND
+        )
+
+    def test_anonymous_request_is_rejected(self):
+        response = self.api_client.get(self.detail_url(self.owner.pk))
+
+        self.assertIn(response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
+
+    def test_user_can_patch_any_section_and_gets_full_shape_back(self):
+        self.api_client.force_authenticate(self.owner)
+        response = self.api_client.patch(
+            self.detail_url(self.owner.pk),
+            {"user": {"first_name": "Olive"}, "profile": {"city": "Dallas"},
+             "preferences": {"preferences": {"language": "en"}}},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertEqual(response.data["user"]["first_name"], "Olive")
+        self.assertEqual(response.data["profile"]["city"], "Dallas")
+        self.assertEqual(response.data["preferences"]["preferences"], {"language": "en"})
+
+    def test_user_cannot_patch_someone_else(self):
+        self.api_client.force_authenticate(self.other_user)
+        response = self.api_client.patch(
+            self.detail_url(self.owner.pk), {"profile": {"city": "Dallas"}}, format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(UserProfile.objects.get(user=self.owner).city, "Austin")
+
+    def test_password_change_is_hashed_and_keeps_session(self):
+        self.owner.set_password("Tr1cky-Harbor-Lantern")
+        self.owner.save()
+        self.assertTrue(self.api_client.login(username="owner", password="Tr1cky-Harbor-Lantern"))
+
+        response = self.api_client.patch(
+            self.detail_url(self.owner.pk), {"user": {"password": "Another-Quiet-Meadow9"}}, format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.owner.refresh_from_db()
+        self.assertTrue(self.owner.check_password("Another-Quiet-Meadow9"))
+        self.assertEqual(self.api_client.get(self.detail_url(self.owner.pk)).status_code, status.HTTP_200_OK)
+
+    def test_non_object_body_returns_400(self):
+        self.api_client.force_authenticate(self.owner)
+        response = self.api_client.patch(self.detail_url(self.owner.pk), [1, 2], format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_user_can_delete_themself(self):
+        self.api_client.force_authenticate(self.owner)
+        response = self.api_client.delete(self.detail_url(self.owner.pk))
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(User.objects.filter(pk=self.owner.pk).exists())
+        self.assertFalse(UserProfile.objects.exists())
+
+    def test_user_cannot_delete_someone_else(self):
+        self.api_client.force_authenticate(self.other_user)
+        response = self.api_client.delete(self.detail_url(self.owner.pk))
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertTrue(User.objects.filter(pk=self.owner.pk).exists())
+
+    def test_deleting_user_with_bookings_returns_400(self):
+        room_type = RoomType.objects.create(
+            name="Standard", description="", max_guests=2, base_price=Decimal("100.00")
+        )
+        room = Room.objects.create(room_type=room_type, room_number="101", available=True)
+        Booking.objects.create(
+            guest=self.owner, room=room, room_type=room_type,
+            check_in=date(2027, 1, 1), check_out=date(2027, 1, 3),
+            num_guests=1, total_price=Decimal("200.00"),
+        )
+        self.other_user.is_staff = True
+        self.other_user.save()
+        self.api_client.force_authenticate(self.other_user)
+
+        response = self.api_client.delete(self.detail_url(self.owner.pk))
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertTrue(User.objects.filter(pk=self.owner.pk).exists())
+
+    def test_staff_cannot_delete_superuser(self):
+        self.owner.is_superuser = True
+        self.owner.save()
+        self.other_user.is_staff = True
+        self.other_user.save()
+        self.api_client.force_authenticate(self.other_user)
+
+        response = self.api_client.delete(self.detail_url(self.owner.pk))
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertTrue(User.objects.filter(pk=self.owner.pk).exists())
