@@ -27,7 +27,7 @@ uv run python manage.py test booking.tests.SomeTestCase.test_name   # single tes
 
 ## Architecture
 
-- `project/` holds settings, root URLconf, ASGI/WSGI. Database is PostgreSQL (`psycopg`); connection settings come from the repo-root `.env` (loaded with `python-dotenv`; copy `.env.example`). `DB_NAME`, `DB_USER`, `DB_PASSWORD` and `JWT_PRIVATE_KEY` (an RSA PEM inside double quotes, see `.env.example`) are required (`KeyError` at startup if missing); `DB_HOST`/`DB_PORT` default to `localhost`/`5432`. The database and role are created by hand in pgAdmin, not by scripts. `manage.py test` creates a `test_<DB_NAME>` database, so the role needs `CREATEDB`.
+- `project/` holds settings, root URLconf, ASGI/WSGI. Database is PostgreSQL (`psycopg`); connection settings come from the repo-root `.env` (loaded with `python-dotenv`; copy `.env.example`). `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `SECRET_KEY` and `JWT_PRIVATE_KEY` (an RSA PEM inside double quotes, see `.env.example`) are required (`KeyError` at startup if missing); `DB_HOST`/`DB_PORT` default to `localhost`/`5432`. The database and role are created by hand in pgAdmin, not by scripts. `manage.py test` creates a `test_<DB_NAME>` database, so the role needs `CREATEDB`.
 - `AUTH_USER_MODEL = 'accounts.User'` (custom `AbstractUser`). Reference users via `settings.AUTH_USER_MODEL`, never `django.contrib.auth.models.User`.
 - Apps and their relationships:
   - `accounts`: `User` (unique username/email constraints), `UserProfile`, `UserPreferences` (JSON field), both FK to `User`.
