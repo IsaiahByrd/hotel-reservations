@@ -35,9 +35,22 @@ class BookingSerializer(serializers.ModelSerializer):
 
 
 class BookingListFilterSerializer(serializers.Serializer):
-    """ Optional filter for the bookings list. """
+    """ Optional filters and sorting for the bookings list. """
+
+    SORT_FIELDS = ["check_in", "-check_in", "total_price", "-total_price", "created_at", "-created_at"]
 
     when = serializers.ChoiceField(choices=["upcoming", "past"], required=False)
+    search = serializers.CharField(required=False)
+    room_number = serializers.CharField(required=False)
+    status = serializers.ChoiceField(choices=Booking.Status.choices, required=False)
+    date_from = serializers.DateField(required=False)
+    date_to = serializers.DateField(required=False)
+    sort = serializers.ChoiceField(choices=SORT_FIELDS, required=False)
+
+    def validate(self, attrs):
+        if "date_from" in attrs and "date_to" in attrs and attrs["date_to"] < attrs["date_from"]:
+            raise serializers.ValidationError({"detail": "End date cannot be before start date."})
+        return attrs
 
 
 class AvailabilitySearchSerializer(serializers.Serializer):

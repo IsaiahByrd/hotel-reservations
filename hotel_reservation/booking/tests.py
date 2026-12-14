@@ -168,6 +168,33 @@ class ListBookingsTest(BookingTestData):
     def test_no_filter_returns_everything(self):
         self.assertEqual(services.list_bookings().count(), 5)
 
+    def test_filters_by_status(self):
+        self.assertQuerySetEqual(services.list_bookings(status="cancelled"), [self.cancelled])
+
+    def test_filters_by_room_number(self):
+        other = self.book(days_from_now(7), days_from_now(9), room=self.other_room)
+        self.assertQuerySetEqual(services.list_bookings(room_number="102"), [other])
+
+    def test_date_range_keeps_stays_that_touch_it(self):
+        bookings = services.list_bookings(date_from=days_from_now(8), date_to=days_from_now(14))
+        self.assertQuerySetEqual(bookings, [self.cancelled, self.next_week])
+
+    def test_search_matches_name_username_or_email(self):
+        jane = get_user_model().objects.create_user(
+            username="jsmith", email="js@hotel.test", password="pw",
+            first_name="Jane", last_name="Smith",
+        )
+        Booking.objects.filter(pk=self.next_week.pk).update(guest=jane)
+        for text in ("jane", "Jane Smith", "jsmith", "hotel.test"):
+            with self.subTest(text=text):
+                self.assertQuerySetEqual(services.list_bookings(search=text), [self.next_week])
+        self.assertQuerySetEqual(services.list_bookings(search="Jane Jones"), [])
+
+    def test_sorts_by_price(self):
+        Booking.objects.filter(pk=self.next_week.pk).update(total_price=Decimal("900.00"))
+        self.assertEqual(services.list_bookings(sort="-total_price").first(), self.next_week)
+        self.assertEqual(services.list_bookings(sort="total_price").last(), self.next_week)
+
 
 class BookingSerializerTest(BookingTestData):
 
@@ -334,10 +361,41 @@ class BookingApiTests(APITestCase):
         self.assertEqual([b["id"] for b in upcoming.data], [booking_id])
         self.assertEqual(past.data, [])
 
-    def test_list_with_unknown_filter_returns_400(self):
-        self.client.force_authenticate(self.guest)
-        response = self.client.get("/api/v1/bookings/", {"when": "someday"})
-        self.assertEqual(response.status_code, 400)
+    def test_administrator_combines_filters(self):
+        self.create_as(self.guest)
+        room = Room.objects.create(room_type=self.room_type, room_number="102", available=True)
+        booking_id = self.create_as(self.other_guest)
+        self.client.force_authenticate(self.admin)
+        response = self.client.get("/api/v1/bookings/", {
+            "search": "other",
+            "room_number": room.room_number,
+            "status": "pending",
+            "date_from": days_from_now(11).isoformat(),
+            "date_to": days_from_now(11).isoformat(),
+            "sort": "-total_price",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([b["id"] for b in response.data], [booking_id])
+
+    def test_guest_cannot_find_other_guests_with_search(self):
+        self.create_as(self.guest)
+        self.client.force_authenticate(self.other_guest)
+        response = self.client.get("/api/v1/bookings/", {"search": "guest"})
+        self.assertEqual(response.data, [])
+
+    def test_list_with_bad_filters_returns_400(self):
+        self.client.force_authenticate(self.admin)
+        bad_filters = [
+            {"when": "someday"},
+            {"status": "lost"},
+            {"sort": "guest__password"},
+            {"date_from": "soon"},
+            {"date_from": "2027-01-05", "date_to": "2027-01-01"},
+        ]
+        for params in bad_filters:
+            with self.subTest(params=params):
+                response = self.client.get("/api/v1/bookings/", params)
+                self.assertEqual(response.status_code, 400)
 
     def test_guest_views_own_booking(self):
         booking_id = self.create_as(self.guest)

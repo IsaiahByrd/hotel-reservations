@@ -91,8 +91,29 @@ def create_booking(guest, room_type: RoomType, check_in: date, check_out: date, 
     raise RoomUnavailable(f"No {room_type.name} rooms are available for those dates.")
 
 
-def list_bookings(guest=None, when=None):
-    """ Bookings by check-in date, optionally for one guest and only upcoming or past. """
+def filter_bookings(bookings, search=None, room_number=None, status=None, date_from=None, date_to=None):
+    """ Narrow bookings by guest name, username or email, room, status or dates. """
+    for word in (search or "").split():
+        bookings = bookings.filter(
+            Q(guest__first_name__icontains=word)
+            | Q(guest__last_name__icontains=word)
+            | Q(guest__username__icontains=word)
+            | Q(guest__email__icontains=word)
+        )
+    if room_number:
+        bookings = bookings.filter(room__room_number=room_number)
+    if status:
+        bookings = bookings.filter(status=status)
+    # keep any stay that touches the date range
+    if date_from:
+        bookings = bookings.filter(check_out__gte=date_from)
+    if date_to:
+        bookings = bookings.filter(check_in__lte=date_to)
+    return bookings
+
+
+def list_bookings(guest=None, when=None, sort=None, **filters):
+    """ Bookings by check-in date unless sorted, optionally for one guest and filtered. """
     bookings = Booking.objects.order_by("-check_in", "-id")
     if guest is not None:
         bookings = bookings.filter(guest=guest)
@@ -103,7 +124,10 @@ def list_bookings(guest=None, when=None):
         bookings = bookings.exclude(is_past).order_by("check_in", "id")
     elif when == "past":
         bookings = bookings.filter(is_past)
-    return bookings
+
+    if sort:
+        bookings = bookings.order_by(sort, "id")
+    return filter_bookings(bookings, **filters)
 
 
 def get_booking(pk: int) -> Booking:
