@@ -2,7 +2,7 @@ from datetime import date
 from decimal import Decimal
 
 from django.db import IntegrityError, transaction
-from django.db.models import Exists, OuterRef
+from django.db.models import Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -91,11 +91,18 @@ def create_booking(guest, room_type: RoomType, check_in: date, check_out: date, 
     raise RoomUnavailable(f"No {room_type.name} rooms are available for those dates.")
 
 
-def list_bookings(guest=None):
-    """ Bookings by check-in date, newest first. Only the guest's own if a guest is given. """
+def list_bookings(guest=None, when=None):
+    """ Bookings by check-in date, optionally for one guest and only upcoming or past. """
     bookings = Booking.objects.order_by("-check_in", "-id")
     if guest is not None:
         bookings = bookings.filter(guest=guest)
+
+    # cancelled bookings count as past
+    is_past = Q(check_out__lt=timezone.localdate()) | Q(status=Booking.Status.CANCELLED)
+    if when == "upcoming":
+        bookings = bookings.exclude(is_past).order_by("check_in", "id")
+    elif when == "past":
+        bookings = bookings.filter(is_past)
     return bookings
 
 

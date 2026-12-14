@@ -34,6 +34,12 @@ class BookingSerializer(serializers.ModelSerializer):
         raise NotImplementedError("Booking changes are not supported yet.")
 
 
+class BookingListFilterSerializer(serializers.Serializer):
+    """ Optional filter for the bookings list. """
+
+    when = serializers.ChoiceField(choices=["upcoming", "past"], required=False)
+
+
 class AvailabilitySearchSerializer(serializers.Serializer):
     """ Dates and guest count for a room search. """
 

@@ -145,6 +145,30 @@ class AvailableRoomTypesTest(BookingTestData):
         self.assertQuerySetEqual(types, [self.suite])
 
 
+class ListBookingsTest(BookingTestData):
+
+    def setUp(self):
+        self.past = self.book(days_from_now(-5), days_from_now(-1))
+        self.leaving_today = self.book(days_from_now(-1), days_from_now(0))
+        self.next_week = self.book(days_from_now(7), days_from_now(9))
+        self.next_month = self.book(days_from_now(30), days_from_now(32))
+        self.cancelled = self.book(
+            days_from_now(14), days_from_now(16), status=Booking.Status.CANCELLED
+        )
+
+    def test_upcoming_is_soonest_first_without_cancelled(self):
+        self.assertQuerySetEqual(
+            services.list_bookings(when="upcoming"),
+            [self.leaving_today, self.next_week, self.next_month],
+        )
+
+    def test_past_includes_cancelled(self):
+        self.assertQuerySetEqual(services.list_bookings(when="past"), [self.cancelled, self.past])
+
+    def test_no_filter_returns_everything(self):
+        self.assertEqual(services.list_bookings().count(), 5)
+
+
 class BookingSerializerTest(BookingTestData):
 
     def payload(self, **overrides):
@@ -302,6 +326,18 @@ class BookingApiTests(APITestCase):
         response = self.client.get("/api/v1/bookings/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.data), 2)
+
+    def test_list_filters_by_upcoming_or_past(self):
+        booking_id = self.create_as(self.guest)
+        upcoming = self.client.get("/api/v1/bookings/", {"when": "upcoming"})
+        past = self.client.get("/api/v1/bookings/", {"when": "past"})
+        self.assertEqual([b["id"] for b in upcoming.data], [booking_id])
+        self.assertEqual(past.data, [])
+
+    def test_list_with_unknown_filter_returns_400(self):
+        self.client.force_authenticate(self.guest)
+        response = self.client.get("/api/v1/bookings/", {"when": "someday"})
+        self.assertEqual(response.status_code, 400)
 
     def test_guest_views_own_booking(self):
         booking_id = self.create_as(self.guest)

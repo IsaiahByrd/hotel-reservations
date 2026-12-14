@@ -7,7 +7,12 @@ from rest_framework.status import HTTP_200_OK, HTTP_201_CREATED
 from accounts.permissions import IsAdministrator
 from . import services
 from .permissions import CanBook
-from .serializers import AvailabilitySearchSerializer, AvailableRoomTypeSerializer, BookingSerializer
+from .serializers import (
+    AvailabilitySearchSerializer,
+    AvailableRoomTypeSerializer,
+    BookingListFilterSerializer,
+    BookingSerializer,
+)
 
 
 def _is_admin(request):
@@ -28,8 +33,10 @@ def list_or_create_bookings(request):
     """ List the user's bookings (all bookings for administrators) or book a room. """
 
     if request.method == "GET":
+        filters = BookingListFilterSerializer(data=request.query_params)
+        filters.is_valid(raise_exception=True)
         guest = None if _is_admin(request) else request.user
-        bookings = services.list_bookings(guest=guest)
+        bookings = services.list_bookings(guest=guest, **filters.validated_data)
         return Response(BookingSerializer(bookings, many=True).data, status=HTTP_200_OK)
 
     serializer = BookingSerializer(data=request.data)
