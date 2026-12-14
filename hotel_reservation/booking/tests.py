@@ -164,6 +164,19 @@ class ModifyBookingServiceTest(BookingTestData):
         with self.assertRaisesMessage(services.BookingError, "already started"):
             services.modify_booking(booking, check_out=days_from_now(3))
 
+    def test_only_administrator_changes_paid_booking_on_check_in_day(self):
+        booking = self.book(days_from_now(0), days_from_now(1), status=Booking.Status.CONFIRMED)
+        new_dates = {"check_in": days_from_now(20), "check_out": days_from_now(21)}
+        with self.assertRaisesMessage(services.BookingError, "check-in day"):
+            services.modify_booking(booking, **new_dates)
+        booking = services.modify_booking(booking, by_admin=True, **new_dates)
+        self.assertEqual(booking.check_in, days_from_now(20))
+
+    def test_unpaid_booking_can_change_on_check_in_day(self):
+        booking = self.book(days_from_now(0), days_from_now(1))
+        booking = services.modify_booking(booking, check_out=days_from_now(2))
+        self.assertEqual(booking.check_out, days_from_now(2))
+
     def test_paid_booking_can_only_change_when_price_stays_the_same(self):
         Booking.objects.filter(pk=self.booking.pk).update(
             status=Booking.Status.CONFIRMED, total_price=Decimal("200.00")
@@ -190,6 +203,30 @@ class CancelBookingServiceTest(BookingTestData):
         booking = self.book(days_from_now(10), days_from_now(13), status=Booking.Status.CANCELLED)
         with self.assertRaises(services.BookingError):
             services.cancel_booking(booking)
+
+    def test_guest_can_cancel_on_check_in_day(self):
+        booking = self.book(days_from_now(0), days_from_now(2))
+        self.assertEqual(services.cancel_booking(booking).status, Booking.Status.CANCELLED)
+
+    def test_only_administrator_cancels_after_check_in_day(self):
+        booking = self.book(days_from_now(-1), days_from_now(2))
+        with self.assertRaisesMessage(services.BookingError, "already started"):
+            services.cancel_booking(booking)
+        booking = services.cancel_booking(booking, by_admin=True)
+        self.assertEqual(booking.status, Booking.Status.CANCELLED)
+
+    def test_only_paid_bookings_before_check_in_day_are_refundable(self):
+        cases = [
+            (1, Booking.Status.CONFIRMED, True),
+            (0, Booking.Status.CONFIRMED, False),
+            (-1, Booking.Status.CONFIRMED, False),
+            (1, Booking.Status.PENDING, False),
+            (1, Booking.Status.CANCELLED, False),
+        ]
+        for days, status, expected in cases:
+            with self.subTest(days=days, status=status):
+                booking = Booking(check_in=days_from_now(days), status=status)
+                self.assertEqual(services.is_refundable(booking), expected)
 
 
 class AvailableRoomTypesTest(BookingTestData):
@@ -384,6 +421,22 @@ class BookingApiTests(APITestCase):
         response = self.client.post(f"/api/v1/bookings/{booking_id}/cancel/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["status"], "cancelled")
+
+    def test_only_administrator_cancels_started_stay(self):
+        booking_id = self.create_as(self.guest)
+        Booking.objects.filter(pk=booking_id).update(check_in=days_from_now(-1))
+        response = self.client.post(f"/api/v1/bookings/{booking_id}/cancel/")
+        self.assertEqual(response.status_code, 400)
+        self.client.force_authenticate(self.admin)
+        response = self.client.post(f"/api/v1/bookings/{booking_id}/cancel/")
+        self.assertEqual(response.status_code, 200)
+
+    def test_booking_shows_if_it_is_refundable(self):
+        booking_id = self.create_as(self.guest)
+        url = f"/api/v1/bookings/{booking_id}/"
+        self.assertIs(self.client.get(url).data["refundable"], False)
+        Booking.objects.filter(pk=booking_id).update(status=Booking.Status.CONFIRMED)
+        self.assertIs(self.client.get(url).data["refundable"], True)
 
     def test_cancelling_twice_returns_400(self):
         booking_id = self.create_as(self.guest)

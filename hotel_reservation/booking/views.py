@@ -56,7 +56,7 @@ def manage_booking_details(request, pk: int):
 
     serializer = BookingSerializer(booking, data=request.data, partial=True)
     serializer.is_valid(raise_exception=True)
-    serializer.save()
+    serializer.save(by_admin=_is_admin(request))
     return Response(serializer.data, status=HTTP_200_OK)
 
 
@@ -67,7 +67,7 @@ def cancel_booking(request, pk: int):
 
     booking = _get_visible_booking(request, pk)
     try:
-        booking = services.cancel_booking(booking)
+        booking = services.cancel_booking(booking, by_admin=_is_admin(request))
     except services.BookingError as exc:
         raise ValidationError({"detail": str(exc)}) from exc
 

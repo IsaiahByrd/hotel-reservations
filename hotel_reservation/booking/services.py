@@ -67,6 +67,16 @@ def validate_stay(room_type: RoomType, check_in: date, check_out: date, num_gues
         raise BookingError(f"{room_type.name} rooms hold at most {room_type.max_guests} guests.")
 
 
+def before_check_in_day(booking: Booking) -> bool:
+    """ True until the day before check-in. """
+    return timezone.localdate() < booking.check_in
+
+
+def is_refundable(booking: Booking) -> bool:
+    """ Paid bookings get a full refund if cancelled before check-in day. """
+    return booking.status == Booking.Status.CONFIRMED and before_check_in_day(booking)
+
+
 def save_in_free_room(booking: Booking, rooms) -> Booking:
     """ Save the booking in the first of the given rooms that is still free. """
     for room in rooms:
@@ -100,7 +110,7 @@ def create_booking(guest, room_type: RoomType, check_in: date, check_out: date, 
 
 
 @transaction.atomic
-def modify_booking(booking: Booking, **changes) -> Booking:
+def modify_booking(booking: Booking, by_admin: bool = False, **changes) -> Booking:
     """ Change a booking's dates, room type or guest count. """
     # lock the booking so it can't be paid or cancelled midway
     booking = Booking.objects.select_for_update().get(pk=booking.pk)
@@ -108,6 +118,10 @@ def modify_booking(booking: Booking, **changes) -> Booking:
         raise BookingError("Cancelled bookings cannot be changed.")
     if booking.check_in < timezone.localdate():
         raise BookingError("This stay has already started.")
+    # stops guests moving a stay to get a refund they no longer qualify for
+    is_paid = booking.status == Booking.Status.CONFIRMED
+    if is_paid and not by_admin and not before_check_in_day(booking):
+        raise BookingError("Paid bookings cannot be changed on check-in day.")
 
     old_stay = (booking.room_type, booking.check_in, booking.check_out)
     for field, value in changes.items():
@@ -120,7 +134,7 @@ def modify_booking(booking: Booking, **changes) -> Booking:
         return booking
 
     price = calculate_price(*new_stay)
-    if booking.status == Booking.Status.CONFIRMED and price != booking.total_price:
+    if is_paid and price != booking.total_price:
         raise BookingError("Changing the price of a paid booking is not supported yet.")
     booking.total_price = price
 
@@ -174,10 +188,14 @@ def get_booking(pk: int) -> Booking:
     return get_object_or_404(Booking, pk=pk)
 
 
-def cancel_booking(booking: Booking) -> Booking:
-    """ Cancel a booking and free its dates. """
+@transaction.atomic
+def cancel_booking(booking: Booking, by_admin: bool = False) -> Booking:
+    """ Cancel a booking and free its dates. Only administrators can cancel after check-in day. """
+    booking = Booking.objects.select_for_update().get(pk=booking.pk)
     if booking.status == Booking.Status.CANCELLED:
         raise BookingError("This booking is already cancelled.")
+    if booking.check_in < timezone.localdate() and not by_admin:
+        raise BookingError("This stay has already started.")
     booking.status = Booking.Status.CANCELLED
     booking.cancelled_at = timezone.now()
     booking.save(update_fields=["status", "cancelled_at", "updated_at"])

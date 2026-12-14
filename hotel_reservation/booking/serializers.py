@@ -8,13 +8,19 @@ from rooms.models import RoomType
 class BookingSerializer(serializers.ModelSerializer):
     """ Room, price and status are set by the server. """
 
+    refundable = serializers.SerializerMethodField()
+
     class Meta:
         model = Booking
         fields = ["id", "guest", "room", "room_type", "check_in", "check_out", "num_guests",
-                  "total_price", "status", "created_at", "updated_at", "cancelled_at"]
+                  "total_price", "status", "refundable", "created_at", "updated_at", "cancelled_at"]
         read_only_fields = ["guest", "room", "total_price", "status",
                             "created_at", "updated_at", "cancelled_at"]
         validators = []
+
+    def get_refundable(self, booking) -> bool:
+        """ Whether cancelling now would give a refund. """
+        return services.is_refundable(booking)
 
     def create(self, validated_data):
         """ Create the booking through the booking service. """
