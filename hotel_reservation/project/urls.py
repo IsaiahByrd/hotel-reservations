@@ -15,10 +15,16 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
-from django.urls import path, include
+from django.urls import include, path
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    # allauth headless auth API: login, token refresh, logout
+    path('_allauth/', include('allauth.headless.urls')),
+    # log in/out pages for the browsable API
+    path('api-auth/', include('rest_framework.urls')),
+
+    path('api/v1/accounts/', include('accounts.urls')),
     path('api/v1/rooms/', include('rooms.urls')),
     path('api/v1/bookings/', include('booking.urls')),
     path('api/v1/payments/', include('payment.urls')),
