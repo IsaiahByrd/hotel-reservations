@@ -1,15 +1,20 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from decimal import Decimal
+from threading import Barrier
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.db import IntegrityError, transaction
-from django.test import TestCase
+from django.contrib.auth.models import Group
+from django.db import IntegrityError, connection, transaction
+from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
+from rest_framework.exceptions import ValidationError
+from rest_framework.test import APIClient, APITestCase
 
 from booking import services
 from booking.models import Booking
 from booking.serializers import BookingSerializer
-from rest_framework.exceptions import ValidationError
 from rooms.models import Room, RoomType
 
 
@@ -172,3 +177,226 @@ class BookingSerializerTest(BookingTestData):
         self.assertEqual(
             set(serializer.errors), {"room_type", "check_in", "check_out", "num_guests"}
         )
+
+
+class BookingApiTests(APITestCase):
+
+    def setUp(self):
+        user_model = get_user_model()
+        self.guest = user_model.objects.create_user(
+            username="guest", email="guest@example.com", password="pw"
+        )
+        self.other_guest = user_model.objects.create_user(
+            username="other", email="other@example.com", password="pw"
+        )
+        self.admin = user_model.objects.create_user(
+            username="admin", email="admin@example.com", password="pw"
+        )
+        self.no_group = user_model.objects.create_user(
+            username="nogroup", email="nogroup@example.com", password="pw"
+        )
+        guest_group, _ = Group.objects.get_or_create(name="Guest")
+        admin_group, _ = Group.objects.get_or_create(name="Administrator")
+        self.guest.groups.add(guest_group)
+        self.other_guest.groups.add(guest_group)
+        self.admin.groups.add(admin_group)
+
+        self.room_type = RoomType.objects.create(
+            name="Double", description="", max_guests=2, base_price=Decimal("100.00")
+        )
+        Room.objects.create(room_type=self.room_type, room_number="101", available=True)
+
+    def payload(self, **overrides):
+        data = {
+            "room_type": self.room_type.pk,
+            "check_in": days_from_now(10).isoformat(),
+            "check_out": days_from_now(12).isoformat(),
+            "num_guests": 2,
+        }
+        data.update(overrides)
+        return data
+
+    def create_as(self, user):
+        self.client.force_authenticate(user)
+        response = self.client.post("/api/v1/bookings/", self.payload(), format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        return response.data["id"]
+
+    def test_guest_creates_booking(self):
+        self.client.force_authenticate(self.guest)
+        response = self.client.post("/api/v1/bookings/", self.payload(), format="json")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["guest"], self.guest.pk)
+        self.assertEqual(response.data["status"], "pending")
+        self.assertEqual(response.data["total_price"], "200.00")
+
+    def test_logged_out_user_cannot_book(self):
+        response = self.client.post("/api/v1/bookings/", self.payload(), format="json")
+        self.assertEqual(response.status_code, 401)
+
+    def test_user_without_role_cannot_book(self):
+        self.client.force_authenticate(self.no_group)
+        response = self.client.post("/api/v1/bookings/", self.payload(), format="json")
+        self.assertEqual(response.status_code, 403)
+
+    def test_rule_violation_returns_400_with_detail(self):
+        self.client.force_authenticate(self.guest)
+        response = self.client.post(
+            "/api/v1/bookings/", self.payload(num_guests=3), format="json"
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("at most 2 guests", str(response.data["detail"]))
+
+    def test_no_rooms_left_returns_400(self):
+        self.create_as(self.guest)
+        self.client.force_authenticate(self.other_guest)
+        response = self.client.post("/api/v1/bookings/", self.payload(), format="json")
+        self.assertEqual(response.status_code, 400)
+
+    def test_guest_cancels_own_booking(self):
+        booking_id = self.create_as(self.guest)
+        response = self.client.post(f"/api/v1/bookings/{booking_id}/cancel/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["status"], "cancelled")
+        self.assertIsNotNone(response.data["cancelled_at"])
+
+    def test_guest_cannot_cancel_someone_elses_booking(self):
+        booking_id = self.create_as(self.guest)
+        self.client.force_authenticate(self.other_guest)
+        response = self.client.post(f"/api/v1/bookings/{booking_id}/cancel/")
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(Booking.objects.get(pk=booking_id).status, Booking.Status.PENDING)
+
+    def test_administrator_cancels_any_booking(self):
+        booking_id = self.create_as(self.guest)
+        self.client.force_authenticate(self.admin)
+        response = self.client.post(f"/api/v1/bookings/{booking_id}/cancel/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["status"], "cancelled")
+
+    def test_cancelling_twice_returns_400(self):
+        booking_id = self.create_as(self.guest)
+        self.client.post(f"/api/v1/bookings/{booking_id}/cancel/")
+        response = self.client.post(f"/api/v1/bookings/{booking_id}/cancel/")
+        self.assertEqual(response.status_code, 400)
+
+    def test_cancel_missing_booking_returns_404(self):
+        self.client.force_authenticate(self.guest)
+        response = self.client.post("/api/v1/bookings/9999/cancel/")
+        self.assertEqual(response.status_code, 404)
+
+    def test_guest_lists_only_own_bookings(self):
+        own_id = self.create_as(self.guest)
+        Room.objects.create(room_type=self.room_type, room_number="102", available=True)
+        self.create_as(self.other_guest)
+        self.client.force_authenticate(self.guest)
+        response = self.client.get("/api/v1/bookings/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([b["id"] for b in response.data], [own_id])
+
+    def test_administrator_lists_all_bookings(self):
+        self.create_as(self.guest)
+        Room.objects.create(room_type=self.room_type, room_number="102", available=True)
+        self.create_as(self.other_guest)
+        self.client.force_authenticate(self.admin)
+        response = self.client.get("/api/v1/bookings/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 2)
+
+    def test_guest_views_own_booking(self):
+        booking_id = self.create_as(self.guest)
+        response = self.client.get(f"/api/v1/bookings/{booking_id}/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["id"], booking_id)
+
+    def test_guest_cannot_view_someone_elses_booking(self):
+        booking_id = self.create_as(self.guest)
+        self.client.force_authenticate(self.other_guest)
+        response = self.client.get(f"/api/v1/bookings/{booking_id}/")
+        self.assertEqual(response.status_code, 404)
+
+    def search(self, **overrides):
+        params = {
+            "check_in": days_from_now(10).isoformat(),
+            "check_out": days_from_now(12).isoformat(),
+            "num_guests": 2,
+        }
+        params.update(overrides)
+        return self.client.get("/api/v1/bookings/search/", params)
+
+    def test_search_returns_free_room_types_with_price(self):
+        self.client.force_authenticate(self.guest)
+        response = self.search()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data[0]["id"], self.room_type.pk)
+        self.assertEqual(response.data[0]["total_price"], "200.00")
+
+    def test_search_skips_fully_booked_room_types(self):
+        self.create_as(self.guest)
+        response = self.search()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, [])
+
+    def test_search_skips_room_types_too_small(self):
+        self.client.force_authenticate(self.guest)
+        response = self.search(num_guests=3)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, [])
+
+    def test_search_with_bad_dates_returns_400(self):
+        self.client.force_authenticate(self.guest)
+        response = self.search(check_out=days_from_now(9).isoformat())
+        self.assertEqual(response.status_code, 400)
+
+    def test_search_with_missing_params_returns_400(self):
+        self.client.force_authenticate(self.guest)
+        response = self.client.get("/api/v1/bookings/search/")
+        self.assertEqual(response.status_code, 400)
+
+
+class ConcurrentBookingTest(TransactionTestCase):
+
+    def setUp(self):
+        guest_group, _ = Group.objects.get_or_create(name="Guest")
+        self.guests = []
+        for name in ("first", "second"):
+            guest = get_user_model().objects.create_user(
+                username=name, email=f"{name}@example.com", password="pw"
+            )
+            guest.groups.add(guest_group)
+            self.guests.append(guest)
+        self.room_type = RoomType.objects.create(
+            name="Double", description="", max_guests=2, base_price=Decimal("100.00")
+        )
+        Room.objects.create(room_type=self.room_type, room_number="101", available=True)
+
+    def book_last_room(self, guest):
+        client = APIClient()
+        client.force_authenticate(guest)
+        try:
+            return client.post("/api/v1/bookings/", {
+                "room_type": self.room_type.pk,
+                "check_in": days_from_now(10).isoformat(),
+                "check_out": days_from_now(12).isoformat(),
+                "num_guests": 2,
+            }, format="json")
+        finally:
+            connection.close()
+
+    def test_only_one_of_two_simultaneous_bookings_succeeds(self):
+        both_saw_free_room = Barrier(2, timeout=10)
+        find_rooms = services.available_rooms
+
+        def find_rooms_then_wait(*args):
+            rooms = list(find_rooms(*args))
+            self.assertEqual(len(rooms), 1)
+            both_saw_free_room.wait()
+            return rooms
+
+        with patch("booking.services.available_rooms", find_rooms_then_wait):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                responses = list(pool.map(self.book_last_room, self.guests))
+
+        self.assertEqual(sorted(r.status_code for r in responses), [201, 400])
+        self.assertEqual(Booking.objects.count(), 1)
