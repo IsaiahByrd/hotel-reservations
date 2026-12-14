@@ -10,6 +10,15 @@ class StripeCustomer(models.Model):
     customer_id = models.CharField(max_length=255)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user"],
+                name="unique_stripe_customer_per_user",
+                violation_error_message="A user can only have one Stripe customer."
+            )
+        ]
+
 
 class PaymentMethod(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)

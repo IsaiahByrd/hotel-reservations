@@ -95,6 +95,9 @@ def cancel_booking(booking: Booking) -> Booking:
     """ Cancel a booking, refund or void its payment, and free its dates; raises payment.services.PaymentError. """
     if booking.status == Booking.Status.CANCELLED:
         raise BookingError("This booking is already cancelled.")
+    # cancellation policy: a full refund is only allowed before the stay starts
+    if booking.status == Booking.Status.CONFIRMED and booking.check_in <= timezone.localdate():
+        raise BookingError("Confirmed bookings can't be cancelled on or after the check-in date.")
     # refund or void payment first so a Stripe failure leaves the booking untouched
     refund_booking_payment(booking)
     booking.status = Booking.Status.CANCELLED

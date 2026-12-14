@@ -11,7 +11,8 @@ class Booking(models.Model):
         CONFIRMED = "confirmed", "Confirmed"
         CANCELLED = "cancelled", "Cancelled"
 
-    guest = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    # a guest with bookings (and payments tied to them) can't be deleted
+    guest = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     # prevent deleting a room/room type if a booking exists
     room = models.ForeignKey(Room, on_delete=models.PROTECT)
     room_type = models.ForeignKey(RoomType, on_delete=models.PROTECT)

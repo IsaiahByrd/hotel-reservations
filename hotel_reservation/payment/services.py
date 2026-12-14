@@ -1,3 +1,5 @@
+import logging
+
 import stripe
 from decimal import Decimal
 from django.conf import settings
@@ -27,6 +29,13 @@ class PaymentRequestConflict(PaymentError):
     """ An idempotency key was reused for a different booking. """
 
 
+logger = logging.getLogger(__name__)
+
+# Stripe amounts for these currencies have no minor unit, so amount * 100 would overcharge
+ZERO_DECIMAL_CURRENCIES = {
+    "bif", "clp", "djf", "gnf", "jpy", "kmf", "krw", "mga", "pyg", "rwf", "ugx", "vnd", "vuv", "xaf", "xof", "xpf",
+}
+
 STATUS_MAP = {
     "requires_payment_method": Payment.Status.REQUIRES_PAYMENT_METHOD,
     "requires_confirmation": Payment.Status.REQUIRES_CONFIRMATION,
@@ -53,6 +62,10 @@ def configure_stripe() -> None:
         raise PaymentConfigurationError("Stripe payments are not configured.")
     if not secret_key.startswith("sk_test_"):
         raise PaymentConfigurationError("Only Stripe test-mode keys are accepted.")
+    if settings.STRIPE_CURRENCY.lower() in ZERO_DECIMAL_CURRENCIES:
+        raise PaymentConfigurationError(
+            f"Zero-decimal currency {settings.STRIPE_CURRENCY} is not supported; amounts are sent in cents."
+        )
     
     stripe.api_key = secret_key
 
@@ -212,8 +225,12 @@ def process_payment_intent(intent, *, failed: bool = False) -> None:
             if booking.status == Booking.Status.PENDING:
                 booking.status = Booking.Status.CONFIRMED
                 booking.save(update_fields=["status", "updated_at"])
-            # the hold expired or the guest cancelled while the payment was still in flight
-            refund_needed = booking.status == Booking.Status.CANCELLED
+            # the hold expired or the guest cancelled while the payment was in flight,
+            # or another PaymentIntent already paid this booking (a double charge)
+            paid_by_other_payment = Payment.objects.filter(
+                booking_id=booking.pk, status=Payment.Status.SUCCEEDED
+            ).exclude(pk=payment.pk).exists()
+            refund_needed = booking.status == Booking.Status.CANCELLED or paid_by_other_payment
         if receipt_data:
             Receipt.objects.get_or_create(
                 payment=payment,
@@ -285,7 +302,11 @@ def get_or_create_stripe_customer(user) -> StripeCustomer:
         metadata={"user_id": str(user.pk)},
         idempotency_key=f"customer-user-{user.pk}",
     )
-    return StripeCustomer.objects.create(user=user, customer_id=customer["id"])
+    # a concurrent request may have saved the same customer first; the unique constraint keeps one row
+    stripe_customer, _ = StripeCustomer.objects.get_or_create(
+        user=user, defaults={"customer_id": customer["id"]}
+    )
+    return stripe_customer
 
 
 def detach_payment_method(*, user, payment_method_id: int) -> None:
@@ -295,6 +316,9 @@ def detach_payment_method(*, user, payment_method_id: int) -> None:
     configure_stripe()
     try:
         stripe.PaymentMethod.detach(method.stripe_payment_method_id)
+    except stripe.InvalidRequestError as exc:
+        # already detached or deleted on Stripe, so only the local row is left to remove
+        logger.warning("Payment method %s was not attached on Stripe: %s", method.pk, exc)
     except stripe.StripeError as exc:
         raise PaymentProviderError(
             f"Stripe could not remove payment method {method.pk}."
@@ -322,11 +346,13 @@ def refund_payment(payment: Payment) -> Refund:
         return existing
 
     configure_stripe()
+    # a new key per retry, so a failed refund isn't replayed from Stripe's idempotency cache
+    earlier_attempts = Refund.objects.filter(payment=payment).count()
     try:
         refund = stripe.Refund.create(
             payment_intent=payment.stripe_payment_intent_id,
             metadata={"payment_id": str(payment.pk)},
-            idempotency_key=f"refund-payment-{payment.pk}",
+            idempotency_key=f"refund-payment-{payment.pk}-{earlier_attempts}",
         ).to_dict()
     except stripe.StripeError as exc:
         raise PaymentProviderError(f"Stripe could not refund payment {payment.pk}.") from exc
@@ -343,16 +369,20 @@ def refund_payment(payment: Payment) -> Refund:
             "status": _refund_status(refund),
         },
     )
+    if local_refund.status in (Refund.Status.FAILED, Refund.Status.CANCELLED):
+        raise PaymentProviderError(
+            f"Stripe refund {local_refund.stripe_refund_id} for payment {payment.pk} did not go through."
+        )
     return local_refund
 
 
-def refund_booking_payment(booking: Booking) -> Refund | None:
-    """ Refund a paid booking, or cancel its unpaid PaymentIntents so they can't be charged later. """
+def refund_booking_payment(booking: Booking) -> list[Refund]:
+    """ Refund every succeeded payment of a booking, or cancel its unpaid PaymentIntents so they can't be charged later. """
 
     payments = Payment.objects.filter(booking=booking, stripe_payment_intent_id__isnull=False)
-    paid = payments.filter(status=Payment.Status.SUCCEEDED).first()
-    if paid:
-        return refund_payment(paid)
+    paid_payments = list(payments.filter(status=Payment.Status.SUCCEEDED))
+    if paid_payments:
+        return [refund_payment(paid) for paid in paid_payments]
 
     # failed intents stay open on Stripe and could still be retried, so cancel those too
     open_payments = list(payments.exclude(status=Payment.Status.CANCELLED))
@@ -368,7 +398,7 @@ def refund_booking_payment(booking: Booking) -> Refund | None:
         payment.status = Payment.Status.CANCELLED
         payment.save(update_fields=["status"])
 
-    return None
+    return []
 
 
 def sync_booking_payments(booking: Booking) -> None:

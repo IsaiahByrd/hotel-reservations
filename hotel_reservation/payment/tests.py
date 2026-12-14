@@ -323,3 +323,59 @@ class PaymentEndpointTests(TestCase):
         self.assertEqual(self.booking.status, Booking.Status.CONFIRMED)
         self.assertEqual(payment.status, Payment.Status.SUCCEEDED)
         self.assertTrue(Receipt.objects.filter(payment=payment).exists())
+
+    @patch("payment.services.stripe.Refund.create")
+    @patch("payment.services.stripe.Charge.retrieve")
+    def test_second_successful_intent_on_paid_booking_is_refunded(self, retrieve_charge, create_refund):
+        from payment.services import process_payment_intent
+        self._payment(Payment.Status.SUCCEEDED, intent_id="pi_first")
+        duplicate = self._payment(Payment.Status.PROCESSING, intent_id="pi_second")
+        Booking.objects.filter(pk=self.booking.pk).update(status=Booking.Status.CONFIRMED)
+        retrieve_charge.return_value = stripe.StripeObject.construct_from(
+            {"id": "ch_second", "receipt_url": "https://stripe.test/receipt"}, "sk_test_unit_test"
+        )
+        create_refund.return_value = stripe.StripeObject.construct_from(
+            {"id": "re_duplicate", "status": "succeeded"}, "sk_test_unit_test"
+        )
+
+        process_payment_intent({"id": "pi_second", "status": "succeeded", "latest_charge": "ch_second"})
+
+        self.assertEqual(create_refund.call_args.kwargs["payment_intent"], "pi_second")
+        self.assertTrue(Refund.objects.filter(payment=duplicate).exists())
+
+    @patch("payment.services.stripe.Refund.create")
+    def test_failed_refund_keeps_booking_active(self, create_refund):
+        from payment.services import PaymentProviderError
+        self._payment(Payment.Status.SUCCEEDED)
+        create_refund.return_value = stripe.StripeObject.construct_from(
+            {"id": "re_failed", "status": "failed"}, "sk_test_unit_test"
+        )
+
+        with self.assertRaises(PaymentProviderError):
+            cancel_booking(self.booking)
+
+        self.booking.refresh_from_db()
+        self.assertEqual(self.booking.status, Booking.Status.PENDING)
+
+    def test_confirmed_booking_cannot_be_cancelled_after_check_in(self):
+        from booking.services import BookingError
+        Booking.objects.filter(pk=self.booking.pk).update(
+            status=Booking.Status.CONFIRMED, check_in=timezone.localdate(), check_out=timezone.localdate() + timedelta(days=1)
+        )
+        self.booking.refresh_from_db()
+
+        with self.assertRaises(BookingError):
+            cancel_booking(self.booking)
+
+    @patch("payment.services.stripe.PaymentMethod.detach")
+    def test_deletes_payment_method_already_detached_on_stripe(self, detach):
+        customer = StripeCustomer.objects.create(user=self.guest, customer_id="cus_own")
+        method = PaymentMethod.objects.create(
+            user=self.guest, stripe_customer=customer, stripe_payment_method_id="pm_gone"
+        )
+        detach.side_effect = stripe.InvalidRequestError("not attached", param="payment_method")
+
+        response = self.client.delete(reverse("payment-method-detail", args=[method.pk]))
+
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(PaymentMethod.objects.filter(pk=method.pk).exists())
