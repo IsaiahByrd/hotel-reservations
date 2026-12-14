@@ -1,11 +1,32 @@
-<script setup></script>
+<script setup>
+import { RouterLink, RouterView } from 'vue-router'
+</script>
 
 <template>
-  <h1>You did it!</h1>
-  <p>
-    Visit <a href="https://vuejs.org/" target="_blank" rel="noopener">vuejs.org</a> to read the
-    documentation
-  </p>
+  <header>
+    <RouterLink to="/">Hotel Reservations</RouterLink>
+  </header>
+  <main>
+    <RouterView />
+  </main>
 </template>
 
-<style scoped></style>
+<style>
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+}
+</style>
+
+<style scoped>
+header {
+  padding: 1rem;
+  border-bottom: 1px solid #ddd;
+}
+
+header a {
+  color: inherit;
+  font-weight: bold;
+  text-decoration: none;
+}
+</style>
