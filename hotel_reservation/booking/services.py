@@ -72,6 +72,8 @@ def create_booking(guest, room_type: RoomType, check_in: date, check_out: date, 
     for room in available_rooms(room_type, check_in, check_out):
         try:
             with transaction.atomic():
+                # lock the room so simultaneous bookings take turns
+                Room.objects.select_for_update().get(pk=room.pk)
                 return Booking.objects.create(
                     guest=guest,
                     room=room,
