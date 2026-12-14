@@ -5,6 +5,8 @@ from rest_framework.response import Response
 from rest_framework.status import HTTP_200_OK, HTTP_201_CREATED
 
 from accounts.permissions import IsAdministrator
+from payment import services as payment_services
+from payment.views import PaymentProviderUnavailable, PaymentServiceUnavailable
 from . import services
 from .permissions import CanBook
 from .serializers import BookingSerializer
@@ -35,5 +37,9 @@ def cancel_booking(request, pk: int):
         booking = services.cancel_booking(booking)
     except services.BookingError as exc:
         raise ValidationError({"detail": str(exc)}) from exc
+    except payment_services.PaymentConfigurationError as exc:
+        raise PaymentServiceUnavailable(str(exc)) from exc
+    except payment_services.PaymentProviderError as exc:
+        raise PaymentProviderUnavailable(str(exc)) from exc
 
     return Response(BookingSerializer(booking).data, status=HTTP_200_OK)

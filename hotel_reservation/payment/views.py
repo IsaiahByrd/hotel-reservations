@@ -7,10 +7,11 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import APIException, NotFound, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
-from rest_framework.status import HTTP_201_CREATED
+from rest_framework.status import HTTP_201_CREATED, HTTP_204_NO_CONTENT
 
 from . import services
-from .serializers import CreatePaymentIntentSerializer
+from .models import PaymentMethod
+from .serializers import CreatePaymentIntentSerializer, PaymentMethodSerializer
 from booking.models import Booking
 
 
@@ -69,6 +70,32 @@ def create_payment_intent(request):
     return Response(result, status=HTTP_201_CREATED)
 
 
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def list_payment_methods(request):
+    """ List the authenticated user's saved payment methods. """
+
+    methods = PaymentMethod.objects.filter(user=request.user).order_by("-created_at")
+    return Response(PaymentMethodSerializer(methods, many=True).data)
+
+
+@api_view(["DELETE"])
+@permission_classes([IsAuthenticated])
+def delete_payment_method(request, pk: int):
+    """ Remove one of the authenticated user's saved payment methods. """
+
+    try:
+        services.detach_payment_method(user=request.user, payment_method_id=pk)
+    except PaymentMethod.DoesNotExist as exc:
+        raise NotFound("Payment method not found.") from exc
+    except services.PaymentConfigurationError as exc:
+        raise PaymentServiceUnavailable(str(exc)) from exc
+    except services.PaymentProviderError as exc:
+        raise PaymentProviderUnavailable(str(exc)) from exc
+
+    return Response(status=HTTP_204_NO_CONTENT)
+
+
 @csrf_exempt
 @require_POST
 def stripe_webhook(request):
@@ -82,7 +109,7 @@ def stripe_webhook(request):
             request.body,
             request.headers.get("Stripe-Signature", ""),
             settings.STRIPE_WEBHOOK_SECRET,
-        )
+        ).to_dict()
     except (ValueError, stripe.SignatureVerificationError):
         return HttpResponse("Invalid Stripe webhook.", status=400)
 
@@ -106,5 +133,7 @@ def stripe_webhook(request):
             return HttpResponse("Payment service is not configured.", status=503)
         except services.PaymentProviderError:
             return HttpResponse("Could not update payment.", status=503)
+    elif event_type in {"refund.created", "refund.updated"}:
+        services.process_refund(event["data"]["object"])
 
     return JsonResponse({"received": True})
