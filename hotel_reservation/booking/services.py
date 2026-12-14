@@ -7,6 +7,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
 from booking.models import Booking
+from payment.services import refund_booking_payment
 from rooms.models import Room, RoomType
 
 
@@ -188,14 +189,15 @@ def get_booking(pk: int) -> Booking:
     return get_object_or_404(Booking, pk=pk)
 
 
-@transaction.atomic
-def cancel_booking(booking: Booking, by_admin: bool = False) -> Booking:
-    """ Cancel a booking and free its dates. Only administrators can cancel after check-in day. """
-    booking = Booking.objects.select_for_update().get(pk=booking.pk)
+def cancel_booking(booking: Booking) -> Booking:
+    """ Cancel a booking, refund or void its payment, and free its dates; raises payment.services.PaymentError. """
     if booking.status == Booking.Status.CANCELLED:
         raise BookingError("This booking is already cancelled.")
-    if booking.check_in < timezone.localdate() and not by_admin:
-        raise BookingError("This stay has already started.")
+    # cancellation policy: a full refund is only allowed before the stay starts
+    if booking.status == Booking.Status.CONFIRMED and booking.check_in <= timezone.localdate():
+        raise BookingError("Confirmed bookings can't be cancelled on or after the check-in date.")
+    # refund or void payment first so a Stripe failure leaves the booking untouched
+    refund_booking_payment(booking)
     booking.status = Booking.Status.CANCELLED
     booking.cancelled_at = timezone.now()
     booking.save(update_fields=["status", "cancelled_at", "updated_at"])

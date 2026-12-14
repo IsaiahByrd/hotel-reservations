@@ -27,4 +27,5 @@ urlpatterns = [
     path('api/v1/accounts/', include('accounts.urls')),
     path('api/v1/rooms/', include('rooms.urls')),
     path('api/v1/bookings/', include('booking.urls')),
+    path('api/v1/payments/', include('payment.urls')),
 ]
