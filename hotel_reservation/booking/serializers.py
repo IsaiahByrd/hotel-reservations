@@ -30,8 +30,11 @@ class BookingSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"detail": str(exc)}) from exc
 
     def update(self, instance, validated_data):
-        """ Booking changes are not supported yet. """
-        raise NotImplementedError("Booking changes are not supported yet.")
+        """ Change the booking through the booking service. """
+        try:
+            return services.modify_booking(instance, **validated_data)
+        except services.BookingError as exc:
+            raise serializers.ValidationError({"detail": str(exc)}) from exc
 
 
 class BookingListFilterSerializer(serializers.Serializer):

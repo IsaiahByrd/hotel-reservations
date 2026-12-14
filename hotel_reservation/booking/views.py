@@ -45,13 +45,19 @@ def list_or_create_bookings(request):
     return Response(serializer.data, status=HTTP_201_CREATED)
 
 
-@api_view(["GET"])
+@api_view(["GET", "PATCH"])
 @permission_classes([CanBook])
-def booking_details(request, pk: int):
-    """ View a booking. Guests can only view their own. """
+def manage_booking_details(request, pk: int):
+    """ View or change a booking. Guests can only access their own. """
 
     booking = _get_visible_booking(request, pk)
-    return Response(BookingSerializer(booking).data, status=HTTP_200_OK)
+    if request.method == "GET":
+        return Response(BookingSerializer(booking).data, status=HTTP_200_OK)
+
+    serializer = BookingSerializer(booking, data=request.data, partial=True)
+    serializer.is_valid(raise_exception=True)
+    serializer.save()
+    return Response(serializer.data, status=HTTP_200_OK)
 
 
 @api_view(["POST"])

@@ -116,6 +116,66 @@ class CreateBookingServiceTest(BookingTestData):
             self.create(check_in=days_from_now(-1), check_out=days_from_now(2))
 
 
+class ModifyBookingServiceTest(BookingTestData):
+
+    def setUp(self):
+        self.booking = self.book(days_from_now(10), days_from_now(12), room=self.other_room)
+
+    def test_new_dates_keep_room_and_update_price(self):
+        services.modify_booking(self.booking, check_in=days_from_now(11), check_out=days_from_now(14))
+        self.booking.refresh_from_db()
+        self.assertEqual(self.booking.check_in, days_from_now(11))
+        self.assertEqual(self.booking.check_out, days_from_now(14))
+        self.assertEqual(self.booking.room, self.other_room)
+        self.assertEqual(self.booking.total_price, Decimal("300.00"))
+
+    def test_new_room_type_changes_room_and_price(self):
+        booking = services.modify_booking(self.booking, room_type=self.suite, num_guests=4)
+        self.assertEqual(booking.room, self.suite_room)
+        self.assertEqual(booking.total_price, Decimal("500.00"))
+
+    def test_moves_to_another_room_when_current_is_taken(self):
+        self.book(days_from_now(12), days_from_now(15), room=self.other_room)
+        booking = services.modify_booking(self.booking, check_out=days_from_now(14))
+        self.assertEqual(booking.room, self.room)
+
+    def test_unavailable_dates_leave_booking_unchanged(self):
+        self.book(days_from_now(12), days_from_now(15), room=self.room)
+        self.book(days_from_now(12), days_from_now(15), room=self.other_room)
+        with self.assertRaises(services.RoomUnavailable):
+            services.modify_booking(self.booking, check_out=days_from_now(14))
+        self.booking.refresh_from_db()
+        self.assertEqual(self.booking.check_out, days_from_now(12))
+        self.assertEqual(self.booking.room, self.other_room)
+
+    def test_guest_count_change_keeps_price(self):
+        RoomType.objects.filter(pk=self.double.pk).update(base_price=Decimal("500.00"))
+        booking = services.modify_booking(self.booking, num_guests=2)
+        self.assertEqual(booking.num_guests, 2)
+        self.assertEqual(booking.total_price, Decimal("100.00"))
+
+    def test_rejects_cancelled_booking(self):
+        services.cancel_booking(self.booking)
+        with self.assertRaisesMessage(services.BookingError, "Cancelled bookings"):
+            services.modify_booking(self.booking, num_guests=2)
+
+    def test_rejects_stay_that_already_started(self):
+        booking = self.book(days_from_now(-1), days_from_now(2))
+        with self.assertRaisesMessage(services.BookingError, "already started"):
+            services.modify_booking(booking, check_out=days_from_now(3))
+
+    def test_paid_booking_can_only_change_when_price_stays_the_same(self):
+        Booking.objects.filter(pk=self.booking.pk).update(
+            status=Booking.Status.CONFIRMED, total_price=Decimal("200.00")
+        )
+        booking = services.modify_booking(
+            self.booking, check_in=days_from_now(20), check_out=days_from_now(22)
+        )
+        self.assertEqual(booking.check_in, days_from_now(20))
+        with self.assertRaisesMessage(services.BookingError, "paid booking"):
+            services.modify_booking(self.booking, check_out=days_from_now(25))
+
+
 class CancelBookingServiceTest(BookingTestData):
 
     def test_cancel_sets_status_and_time_and_frees_dates(self):
@@ -409,6 +469,38 @@ class BookingApiTests(APITestCase):
         response = self.client.get(f"/api/v1/bookings/{booking_id}/")
         self.assertEqual(response.status_code, 404)
 
+    def test_guest_changes_own_booking(self):
+        booking_id = self.create_as(self.guest)
+        response = self.client.patch(f"/api/v1/bookings/{booking_id}/", {
+            "check_out": days_from_now(13).isoformat(),
+            "total_price": "0.01",
+            "status": "confirmed",
+        }, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["total_price"], "300.00")
+        self.assertEqual(response.data["status"], "pending")
+
+    def test_guest_cannot_change_someone_elses_booking(self):
+        booking_id = self.create_as(self.guest)
+        self.client.force_authenticate(self.other_guest)
+        response = self.client.patch(f"/api/v1/bookings/{booking_id}/", {"num_guests": 1}, format="json")
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(Booking.objects.get(pk=booking_id).num_guests, 2)
+
+    def test_administrator_changes_any_booking(self):
+        booking_id = self.create_as(self.guest)
+        self.client.force_authenticate(self.admin)
+        response = self.client.patch(f"/api/v1/bookings/{booking_id}/", {"num_guests": 1}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["num_guests"], 1)
+        self.assertEqual(response.data["guest"], self.guest.pk)
+
+    def test_change_that_breaks_a_rule_returns_400(self):
+        booking_id = self.create_as(self.guest)
+        response = self.client.patch(f"/api/v1/bookings/{booking_id}/", {"num_guests": 3}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("at most 2 guests", str(response.data["detail"]))
+
     def search(self, **overrides):
         params = {
             "check_in": days_from_now(10).isoformat(),
@@ -478,19 +570,46 @@ class ConcurrentBookingTest(TransactionTestCase):
         finally:
             connection.close()
 
-    def test_only_one_of_two_simultaneous_bookings_succeeds(self):
+    def move_to_last_room(self, booking):
+        client = APIClient()
+        client.force_authenticate(booking.guest)
+        try:
+            return client.patch(f"/api/v1/bookings/{booking.pk}/", {
+                "check_in": days_from_now(10).isoformat(),
+                "check_out": days_from_now(12).isoformat(),
+            }, format="json")
+        finally:
+            connection.close()
+
+    def run_together(self, *requests):
+        """ Run two requests that both see the last room as free before either saves. """
         both_saw_free_room = Barrier(2, timeout=10)
         find_rooms = services.available_rooms
 
-        def find_rooms_then_wait(*args):
-            rooms = list(find_rooms(*args))
+        def find_rooms_then_wait(*args, **kwargs):
+            rooms = list(find_rooms(*args, **kwargs))
             self.assertEqual(len(rooms), 1)
             both_saw_free_room.wait()
             return rooms
 
         with patch("booking.services.available_rooms", find_rooms_then_wait):
             with ThreadPoolExecutor(max_workers=2) as pool:
-                responses = list(pool.map(self.book_last_room, self.guests))
+                futures = [pool.submit(func, arg) for func, arg in requests]
+                return [future.result().status_code for future in futures]
 
-        self.assertEqual(sorted(r.status_code for r in responses), [201, 400])
+    def test_only_one_of_two_simultaneous_bookings_succeeds(self):
+        first, second = self.guests
+        statuses = self.run_together((self.book_last_room, first), (self.book_last_room, second))
+        self.assertEqual(sorted(statuses), [201, 400])
         self.assertEqual(Booking.objects.count(), 1)
+
+    def test_only_one_of_simultaneous_change_and_booking_succeeds(self):
+        first, second = self.guests
+        booking = services.create_booking(
+            first, self.room_type, days_from_now(20), days_from_now(22), num_guests=2
+        )
+        statuses = self.run_together((self.move_to_last_room, booking), (self.book_last_room, second))
+        self.assertIn(statuses, [[200, 400], [400, 201]])
+        self.assertEqual(
+            services.overlapping_bookings(days_from_now(10), days_from_now(12)).count(), 1
+        )
