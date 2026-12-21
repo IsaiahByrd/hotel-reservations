@@ -1,21 +1,20 @@
 from datetime import timedelta
-from io import StringIO
 from decimal import Decimal
+from io import StringIO
 from unittest.mock import patch
 
 import stripe
-
+from booking.models import Booking
+from booking.services import cancel_booking
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
-
-from booking.models import Booking
-from booking.services import cancel_booking
-from payment.models import Payment, PaymentMethod, Receipt, Refund, StripeCustomer
 from rooms.models import Room, RoomType
+
+from payment.models import Payment, PaymentMethod, Receipt, Refund, StripeCustomer
 
 
 @override_settings(STRIPE_SECRET_KEY="sk_test_unit_test", STRIPE_CURRENCY="usd")
@@ -356,6 +355,8 @@ class PaymentEndpointTests(TestCase):
 
         self.booking.refresh_from_db()
         self.assertEqual(self.booking.status, Booking.Status.PENDING)
+        # the failed attempt must stay recorded so a retry uses a new idempotency key
+        self.assertEqual(Refund.objects.get().status, Refund.Status.FAILED)
 
     def test_confirmed_booking_cannot_be_cancelled_after_check_in(self):
         from booking.services import BookingError
@@ -366,6 +367,27 @@ class PaymentEndpointTests(TestCase):
 
         with self.assertRaises(BookingError):
             cancel_booking(self.booking)
+
+    @patch("payment.services.stripe.Charge.retrieve")
+    @patch("payment.services.stripe.Refund.create")
+    def test_administrator_cancels_paid_booking_on_check_in_day_without_refund(self, create_refund, retrieve_charge):
+        from payment.services import process_payment_intent
+        self._payment(Payment.Status.PROCESSING)
+        retrieve_charge.return_value = stripe.StripeObject.construct_from(
+            {"id": "ch_test", "receipt_url": "https://stripe.test/receipt"}, "sk_test_unit_test"
+        )
+        intent = {"id": "pi_test", "status": "succeeded", "latest_charge": "ch_test"}
+        process_payment_intent(intent)
+        Booking.objects.filter(pk=self.booking.pk).update(
+            status=Booking.Status.CONFIRMED, check_in=timezone.localdate()
+        )
+
+        booking = cancel_booking(self.booking, by_admin=True)
+
+        self.assertEqual(booking.status, Booking.Status.CANCELLED)
+        # Stripe can deliver the same webhook again after the cancellation
+        process_payment_intent(intent)
+        create_refund.assert_not_called()
 
     @patch("payment.services.stripe.PaymentMethod.detach")
     def test_deletes_payment_method_already_detached_on_stripe(self, detach):

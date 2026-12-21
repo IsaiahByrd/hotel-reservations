@@ -1,6 +1,6 @@
+from accounts.permissions import IsAdministrator, IsManager
 from rest_framework import serializers
 
-from accounts.permissions import IsAdministrator, IsManager
 from .models import Amenity, Room, RoomType, RoomTypeAmenity, RoomTypePrice
 
 

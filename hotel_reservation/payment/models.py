@@ -1,8 +1,7 @@
+from booking.models import Booking
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
-
-from booking.models import Booking
 
 
 class StripeCustomer(models.Model):

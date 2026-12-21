@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# a new push to a PR cancels the run it replaces; runs on main always finish
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: hotel_reservation
+        ports: ["5432:5432"]
+        # wait until the database accepts connections before running steps
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # throwaway values for the temporary CI database, not real credentials
+      DB_NAME: hotel_reservation
+      DB_USER: ci
+      DB_PASSWORD: ci
+      SECRET_KEY: ci-only-not-a-real-secret-key
+    steps:
+      - uses: actions/checkout@v7
+      # setup-uv has no floating major tag, so pin the exact release (it caches by default)
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.14"
+      - run: uv sync --locked --extra test
+      - run: uv run ruff check .
+      # settings.py needs an RSA key to load; make a new one each run instead of storing a secret
+      - name: Generate a throwaway JWT signing key
+        run: |
+          {
+            echo "JWT_PRIVATE_KEY<<EOF_JWT_KEY"
+            openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048
+            echo "EOF_JWT_KEY"
+          } >> "$GITHUB_ENV"
+      - name: Check for missing migrations
+        run: uv run python hotel_reservation/manage.py makemigrations --check --dry-run
+      - run: uv run pytest
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      # the package.json lint scripts use --fix, which would hide errors in CI
+      - run: npx oxlint .
+      - run: npx eslint .
+      - run: npx prettier --check --experimental-cli src/
+      - run: npm run test:unit -- --run
+      - run: npm run build

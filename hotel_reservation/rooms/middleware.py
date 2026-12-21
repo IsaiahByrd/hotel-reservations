@@ -1,7 +1,7 @@
+from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from django.db import IntegrityError
 from django.db.models.deletion import ProtectedError
 from django.http import Http404, JsonResponse
-from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from django.utils.deprecation import MiddlewareMixin
 from rest_framework.exceptions import APIException, ValidationError
 

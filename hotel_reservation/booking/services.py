@@ -5,10 +5,10 @@ from django.db import IntegrityError, transaction
 from django.db.models import Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from payment.services import PaymentError, refund_booking_payment
+from rooms.models import Room, RoomType
 
 from booking.models import Booking
-from payment.services import refund_booking_payment
-from rooms.models import Room, RoomType
 
 
 class BookingError(Exception):
@@ -189,16 +189,30 @@ def get_booking(pk: int) -> Booking:
     return get_object_or_404(Booking, pk=pk)
 
 
-def cancel_booking(booking: Booking) -> Booking:
+def cancel_booking(booking: Booking, by_admin: bool = False) -> Booking:
     """ Cancel a booking, refund or void its payment, and free its dates; raises payment.services.PaymentError. """
-    if booking.status == Booking.Status.CANCELLED:
-        raise BookingError("This booking is already cancelled.")
-    # cancellation policy: a full refund is only allowed before the stay starts
-    if booking.status == Booking.Status.CONFIRMED and booking.check_in <= timezone.localdate():
-        raise BookingError("Confirmed bookings can't be cancelled on or after the check-in date.")
-    # refund or void payment first so a Stripe failure leaves the booking untouched
-    refund_booking_payment(booking)
-    booking.status = Booking.Status.CANCELLED
-    booking.cancelled_at = timezone.now()
-    booking.save(update_fields=["status", "cancelled_at", "updated_at"])
-    return booking
+    with transaction.atomic():
+        # lock the booking so it can't be paid, changed or cancelled twice midway
+        booking = Booking.objects.select_for_update().get(pk=booking.pk)
+        if booking.status == Booking.Status.CANCELLED:
+            raise BookingError("This booking is already cancelled.")
+        if booking.check_in < timezone.localdate() and not by_admin:
+            raise BookingError("This stay has already started.")
+        is_paid = booking.status == Booking.Status.CONFIRMED
+        if is_paid and not by_admin and not before_check_in_day(booking):
+            raise BookingError("Paid bookings can't be cancelled on or after check-in day.")
+
+        try:
+            # administrators can cancel paid bookings late, but without a refund
+            if not is_paid or is_refundable(booking):
+                refund_booking_payment(booking)
+        except PaymentError as exc:
+            # raised after the transaction commits, so failed refund attempts stay recorded for retries
+            payment_error = exc
+        else:
+            booking.status = Booking.Status.CANCELLED
+            booking.cancelled_at = timezone.now()
+            booking.save(update_fields=["status", "cancelled_at", "updated_at"])
+            return booking
+
+    raise payment_error

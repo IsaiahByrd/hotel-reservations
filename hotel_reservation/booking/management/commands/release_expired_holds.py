@@ -5,11 +5,11 @@ from datetime import timedelta
 from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.utils import timezone
+from payment.models import Payment
+from payment.services import PaymentError, sync_booking_payments
 
 from booking.models import Booking
 from booking.services import BookingError, cancel_booking
-from payment.models import Payment
-from payment.services import PaymentError, sync_booking_payments
 
 
 class Command(BaseCommand):

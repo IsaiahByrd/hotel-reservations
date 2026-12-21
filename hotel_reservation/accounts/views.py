@@ -5,7 +5,11 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .serializers import UserSerializer, UserProfileSerializer, UserPreferencesSerializer
+from .serializers import (
+    UserPreferencesSerializer,
+    UserProfileSerializer,
+    UserSerializer,
+)
 from .services import (
     create_user_with_profile_and_preferences,
     delete_user_with_profile_and_preferences,

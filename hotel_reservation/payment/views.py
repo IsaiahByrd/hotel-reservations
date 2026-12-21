@@ -1,4 +1,5 @@
 import stripe
+from booking.models import Booking
 from django.conf import settings
 from django.http import HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
@@ -12,7 +13,6 @@ from rest_framework.status import HTTP_201_CREATED, HTTP_204_NO_CONTENT
 from . import services
 from .models import PaymentMethod
 from .serializers import CreatePaymentIntentSerializer, PaymentMethodSerializer
-from booking.models import Booking
 
 
 class PaymentServiceUnavailable(APIException):

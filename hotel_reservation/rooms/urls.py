@@ -2,7 +2,6 @@ from django.urls import path
 
 from . import views
 
-
 urlpatterns = [
     path("", views.list_or_create_rooms, name="room"),
     path("types/", views.list_or_create_room_types, name="room-type"),

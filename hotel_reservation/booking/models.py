@@ -2,8 +2,8 @@ from django.conf import settings
 from django.contrib.postgres.constraints import ExclusionConstraint
 from django.contrib.postgres.fields import DateRangeField, RangeOperators
 from django.db import models
-
 from rooms.models import Room, RoomType
+
 
 class Booking(models.Model):
     class Status(models.TextChoices):
