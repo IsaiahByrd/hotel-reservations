@@ -49,6 +49,8 @@ INSTALLED_APPS = [
     'allauth',
     'allauth.account',
     'allauth.headless',
+    'allauth.socialaccount',
+    'allauth.socialaccount.providers.google',
 
     'accounts',
     'booking',
@@ -128,6 +130,20 @@ HEADLESS_JWT_PRIVATE_KEY = os.environ['JWT_PRIVATE_KEY']
 # also check the token's login session on every request, so logout, password changes
 # and user deletion revoke access tokens immediately instead of after they expire
 HEADLESS_JWT_STATEFUL_VALIDATION_ENABLED = True
+
+# Sign in with Google: the Vue app sends Google's ID token to
+# POST /_allauth/app/v1/auth/provider/token, which checks it using only the client ID
+# optional, so local setups without it still start; Google sign-in is off until it's set
+SOCIALACCOUNT_PROVIDERS = {
+    'google': {
+        'APPS': [{'client_id': os.environ.get('GOOGLE_CLIENT_ID', ''), 'secret': '', 'key': ''}],
+    },
+}
+# puts Google sign-ups in the Guest group
+SOCIALACCOUNT_ADAPTER = 'accounts.adapters.SocialAccountAdapter'
+# a Google email that matches a password account is refused rather than linked, since
+# registration doesn't verify emails (allauth's default, kept on purpose)
+SOCIALACCOUNT_EMAIL_AUTHENTICATION = False
 
 
 # Django REST Framework
