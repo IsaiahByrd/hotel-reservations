@@ -5,6 +5,7 @@ import stripe
 from booking.models import Booking
 from django.conf import settings
 from django.db import transaction
+from django.db.models import F
 
 from payment.models import Payment, PaymentMethod, Receipt, Refund, StripeCustomer
 
@@ -230,7 +231,13 @@ def process_payment_intent(intent, *, failed: bool = False) -> None:
             paid_by_other_payment = Payment.objects.filter(
                 booking_id=booking.pk, status=Payment.Status.SUCCEEDED
             ).exclude(pk=payment.pk).exists()
-            refund_needed = booking.status == Booking.Status.CANCELLED or paid_by_other_payment
+            # paid before the cancellation: cancel_booking already decided on the refund, so a
+            # repeated webhook must not refund a late administrator cancellation
+            paid_before_cancelling = Receipt.objects.filter(
+                payment=payment, created_at__lt=F("payment__booking__cancelled_at")
+            ).exists()
+            paid_after_cancelling = booking.status == Booking.Status.CANCELLED and not paid_before_cancelling
+            refund_needed = paid_after_cancelling or paid_by_other_payment
         if receipt_data:
             Receipt.objects.get_or_create(
                 payment=payment,
