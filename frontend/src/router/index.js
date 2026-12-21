@@ -32,6 +32,19 @@ const router = createRouter({
       component: () => import('@/views/SearchView.vue'),
       meta: { requiresAuth: true },
     },
+    {
+      path: '/book',
+      name: 'book',
+      component: () => import('@/views/BookView.vue'),
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/bookings/:id(\\d+)',
+      name: 'booking',
+      component: () => import('@/views/BookingView.vue'),
+      props: true,
+      meta: { requiresAuth: true },
+    },
   ],
 })
 

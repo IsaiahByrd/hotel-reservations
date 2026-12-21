@@ -65,6 +65,16 @@ body {
   font-size: 1rem;
 }
 
+.button-link {
+  display: inline-block;
+  padding: 0.5rem 1rem;
+  border: 1px solid #767676;
+  border-radius: 2px;
+  background: #efefef;
+  color: inherit;
+  text-decoration: none;
+}
+
 .form-error {
   margin: 0;
   color: #b00020;

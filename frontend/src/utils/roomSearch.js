@@ -20,6 +20,19 @@ export function parseSearchQuery(query) {
 }
 
 /**
+ * Reads a booking choice from the URL: a search plus the chosen room type, so the choice
+ * survives a reload or having to log in again.
+ * @param {Record<string, unknown>} query e.g. `{room_type, check_in, check_out, guests}`
+ * @returns {{roomTypeId: number, checkIn: string, checkOut: string, guests: number} | null}
+ */
+export function parseBookingQuery(query) {
+  const search = parseSearchQuery(query)
+  const roomTypeId = Number(query.room_type)
+  if (!search || !Number.isInteger(roomTypeId) || roomTypeId < 1) return null
+  return { ...search, roomTypeId }
+}
+
+/**
  * Today's date in the user's time zone.
  * @returns {string} YYYY-MM-DD
  */
@@ -36,6 +49,24 @@ export function todayISO() {
  */
 export function nightsBetween(checkIn, checkOut) {
   return Math.round((Date.parse(checkOut) - Date.parse(checkIn)) / 86_400_000)
+}
+
+const longDate = new Intl.DateTimeFormat('en-US', {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  timeZone: 'UTC',
+})
+
+/**
+ * Formats an API date such as "2027-01-10" as "Sun, Jan 10, 2027".
+ * @param {string} isoDate YYYY-MM-DD
+ * @returns {string}
+ */
+export function formatDate(isoDate) {
+  // dates are parsed as UTC midnight, so format in UTC to keep the same day
+  return longDate.format(Date.parse(isoDate))
 }
 
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })

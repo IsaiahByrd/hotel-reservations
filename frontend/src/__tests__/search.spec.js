@@ -87,6 +87,9 @@ describe('SearchView', () => {
     )
     expect(wrapper.text()).toContain('$300.00 for 2 nights ($150.00 per night)')
     expect(wrapper.find('input[type="date"]').element.value).toBe('2027-01-10')
+    expect(wrapper.find('a.button-link').attributes('href')).toBe(
+      '/book?check_in=2027-01-10&check_out=2027-01-12&guests=2&room_type=1',
+    )
   })
 
   it("doesn't search until dates are chosen", async () => {

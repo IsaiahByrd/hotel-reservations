@@ -1,9 +1,9 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
 
-import { searchAvailableRoomTypes } from '@/api/bookings'
+import { roomSearchKey, searchAvailableRoomTypes } from '@/api/bookings'
 import { formatPrice, nightsBetween, parseSearchQuery, todayISO } from '@/utils/roomSearch'
 
 const route = useRoute()
@@ -41,10 +41,15 @@ const {
   error,
   isFetching,
 } = useQuery({
-  queryKey: computed(() => ['room-search', search.value]),
+  queryKey: computed(() => roomSearchKey(search.value)),
   queryFn: () => searchAvailableRoomTypes(search.value),
   enabled: computed(() => search.value !== null),
 })
+
+/** Link to the booking page for a room type, carrying the search along. */
+function bookingLink(roomType) {
+  return { name: 'book', query: { ...route.query, room_type: String(roomType.id) } }
+}
 
 const nights = computed(() =>
   search.value ? nightsBetween(search.value.checkIn, search.value.checkOut) : 0,
@@ -90,6 +95,7 @@ const nights = computed(() =>
           }}
           per night)
         </p>
+        <RouterLink :to="bookingLink(roomType)" class="button-link">Book This Room</RouterLink>
       </li>
     </ul>
   </section>
