@@ -2,6 +2,7 @@
 import { reactive, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 
+import GoogleSignInButton from '@/components/GoogleSignInButton.vue'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
@@ -58,6 +59,7 @@ async function submit() {
         {{ submitting ? 'Creating Account…' : 'Create Account' }}
       </button>
     </form>
+    <GoogleSignInButton text="signup_with" @signed-in="router.push({ name: 'home' })" />
     <p>Already have an account? <RouterLink :to="{ name: 'login' }">Log in</RouterLink></p>
   </section>
 </template>

@@ -75,6 +75,11 @@ body {
   text-decoration: none;
 }
 
+.divider {
+  text-align: center;
+  color: #666;
+}
+
 .form-error {
   margin: 0;
   color: #b00020;

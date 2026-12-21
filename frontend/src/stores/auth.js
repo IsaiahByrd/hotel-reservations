@@ -61,6 +61,38 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   /**
+   * Logs in with the ID token from Google's sign-in button. A first-time Google user gets
+   * a new account; a Google email that matches a password account is refused, not linked.
+   * @param {string} idToken the `credential` Google's button returns
+   * @throws {ApiError} e.g. when the email already belongs to a password account
+   */
+  async function loginWithGoogle(idToken) {
+    let reply
+    try {
+      reply = await publicRequest(`${AUTH_URL}/auth/provider/token`, {
+        method: 'POST',
+        body: {
+          provider: 'google',
+          process: 'login',
+          token: { client_id: import.meta.env.VITE_GOOGLE_CLIENT_ID, id_token: idToken },
+        },
+      })
+    } catch (error) {
+      // allauth answers 401 when it won't sign up the Google account automatically
+      if (error instanceof ApiError && error.status === 401) {
+        throw new ApiError(
+          'An account with this email already exists. Log in with your username and password.',
+          401,
+          error.data,
+        )
+      }
+      throw error
+    }
+    setTokens(reply.meta.access_token, reply.meta.refresh_token)
+    user.value = reply.data.user
+  }
+
+  /**
    * Creates an account, then logs in with it.
    * @param {{username: string, email: string, first_name: string, last_name: string, password: string}} details
    * @throws {ApiError} with the backend's validation messages
@@ -135,6 +167,7 @@ export const useAuthStore = defineStore('auth', () => {
     isLoggedIn,
     clear,
     login,
+    loginWithGoogle,
     register,
     refresh,
     restore,

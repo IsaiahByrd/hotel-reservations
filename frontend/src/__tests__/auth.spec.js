@@ -46,6 +46,41 @@ describe('auth store', () => {
     expect(localStorage.getItem('refreshToken')).toBe('refresh-1')
   })
 
+  it('logs in with a Google ID token', async () => {
+    vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'client-1')
+    fetchMock.mockResolvedValueOnce(
+      reply(200, {
+        status: 200,
+        data: { user: { id: 8, username: 'ana' } },
+        meta: { access_token: 'access-1', refresh_token: 'refresh-1' },
+      }),
+    )
+
+    await auth.loginWithGoogle('google-id-token')
+
+    const [url, options] = fetchMock.mock.calls[0]
+    expect(url).toBe('/_allauth/app/v1/auth/provider/token')
+    expect(JSON.parse(options.body)).toEqual({
+      provider: 'google',
+      process: 'login',
+      token: { client_id: 'client-1', id_token: 'google-id-token' },
+    })
+    expect(auth.user.username).toBe('ana')
+    expect(localStorage.getItem('refreshToken')).toBe('refresh-1')
+    vi.unstubAllEnvs()
+  })
+
+  it('explains when a Google email already has a password account', async () => {
+    fetchMock.mockResolvedValueOnce(
+      reply(401, { status: 401, data: { flows: [{ id: 'provider_signup', is_pending: true }] } }),
+    )
+
+    await expect(auth.loginWithGoogle('google-id-token')).rejects.toThrow(
+      'An account with this email already exists. Log in with your username and password.',
+    )
+    expect(auth.isLoggedIn).toBe(false)
+  })
+
   it('restores the user after a page reload', async () => {
     localStorage.setItem('refreshToken', 'refresh-1')
     setActivePinia(createPinia())
