@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Django 6 hotel reservation system with a DRF API. The `accounts` app has the full stack (serializers, services, views, URLs, tests); the other apps are models only so far. Python >= 3.11, dependencies in `pyproject.toml`.
+Django 6 hotel reservation system with a DRF API. The `accounts` app has the full stack (serializers, services, views, URLs, tests); the other apps are models only so far. Python >= 3.12, dependencies in `pyproject.toml`.
 
 ## Commands
 
@@ -19,15 +19,16 @@ uv run python manage.py makemigrations       # after any model change; commit th
 uv run python manage.py migrate
 uv run python manage.py createsuperuser
 uv run python manage.py runserver
-uv run python manage.py test                 # all tests
-uv run python manage.py test booking.tests.SomeTestCase.test_name   # single test
+uv run pytest                                # all tests
+uv run pytest -k test_name                   # tests matching a name
+uv run ruff check .. --fix                   # lint the whole repo and fix what it can
 ```
 
-`pytest` is listed as a test extra, but `pytest-django` is not installed or configured, so use `manage.py test` unless that's added.
+Tests are Django `TestCase` classes run by pytest-django; pytest and Ruff are configured in `pyproject.toml`. GitHub Actions (`.github/workflows/ci.yml`) runs Ruff, the missing-migration check, pytest, and the frontend lint, tests and build on every PR.
 
 ## Architecture
 
-- `project/` holds settings, root URLconf, ASGI/WSGI. Database is PostgreSQL (`psycopg`); connection settings come from the repo-root `.env` (loaded with `python-dotenv`; copy `.env.example`). `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `SECRET_KEY` and `JWT_PRIVATE_KEY` (an RSA PEM inside double quotes, see `.env.example`) are required (`KeyError` at startup if missing); `DB_HOST`/`DB_PORT` default to `localhost`/`5432`. The database and role are created by hand in pgAdmin, not by scripts. `manage.py test` creates a `test_<DB_NAME>` database, so the role needs `CREATEDB`.
+- `project/` holds settings, root URLconf, ASGI/WSGI. Database is PostgreSQL (`psycopg`); connection settings come from the repo-root `.env` (loaded with `python-dotenv`; copy `.env.example`). `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `SECRET_KEY` and `JWT_PRIVATE_KEY` (an RSA PEM inside double quotes, see `.env.example`) are required (`KeyError` at startup if missing); `DB_HOST`/`DB_PORT` default to `localhost`/`5432`. The database and role are created by hand in pgAdmin, not by scripts. `pytest` creates a `test_<DB_NAME>` database, so the role needs `CREATEDB`.
 - `AUTH_USER_MODEL = 'accounts.User'` (custom `AbstractUser`). Reference users via `settings.AUTH_USER_MODEL`, never `django.contrib.auth.models.User`.
 - Apps and their relationships:
   - `accounts`: `User` (unique username/email constraints), `UserProfile`, `UserPreferences` (JSON field), both FK to `User`.

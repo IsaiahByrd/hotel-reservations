@@ -19,7 +19,9 @@ dependencies = [
 
 [project.optional-dependencies]
 test = [
-    "pytest>=8.0"
+    "pytest>=8.0",
+    "pytest-django>=4.14.0",
+    "ruff>=0.17.8",
 ]
 
 [build-system]
@@ -28,3 +30,15 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["hotel_reservation*"]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "project.settings"
+# manage.py lives here, so apps import as top-level modules
+pythonpath = ["hotel_reservation"]
+testpaths = ["hotel_reservation"]
+# booking, payment and rooms use tests.py, which pytest doesn't collect by default
+python_files = ["tests.py", "test_*.py"]
+
+[tool.ruff.lint]
+# django declares Meta, serializer and migration options as plain class-level lists
+extend-ignore = ["RUF012"]
