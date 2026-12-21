@@ -1,3 +1,4 @@
+from django.contrib.auth.models import Group
 from django.test import TestCase
 from django.urls import reverse
 from rest_framework import status
@@ -12,6 +13,8 @@ class UserCreateViewTests(TestCase):
     def setUp(self):
         self.api_client = APIClient()
         self.register_url = reverse("accounts:register")
+        # groups come from the init_groups command, which the test database doesn't run
+        Group.objects.create(name="Guest")
 
     def test_anonymous_user_can_register(self):
         response = self.api_client.post(self.register_url, build_registration_payload(), format="json")
@@ -19,6 +22,14 @@ class UserCreateViewTests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
         self.assertNotIn("password", response.data)
         self.assertTrue(User.objects.get(username="jdoe").check_password("Tr1cky-Harbor-Lantern"))
+
+    def test_registered_user_can_use_guest_endpoints(self):
+        self.api_client.post(self.register_url, build_registration_payload(), format="json")
+        self.api_client.force_authenticate(User.objects.get(username="jdoe"))
+
+        response = self.api_client.get("/api/v1/bookings/")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
 
     def test_weak_password_returns_400(self):
         response = self.api_client.post(
