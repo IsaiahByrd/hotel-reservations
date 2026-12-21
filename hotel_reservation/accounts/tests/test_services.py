@@ -1,3 +1,5 @@
+from django.contrib.auth.models import Group
+from django.core.exceptions import ImproperlyConfigured
 from django.test import TestCase
 from rest_framework.exceptions import NotFound, ValidationError
 
@@ -13,6 +15,10 @@ from .helpers import build_registration_payload, create_booking_for
 
 
 class AccountServicesTests(TestCase):
+    def setUp(self):
+        # groups come from the init_groups command, which the test database doesn't run
+        Group.objects.create(name="Guest")
+
     def create_owner(self):
         """ creates a user with a known password for service tests """
         return User.objects.create_user(
@@ -29,6 +35,18 @@ class AccountServicesTests(TestCase):
         self.assertTrue(created_user.check_password("Tr1cky-Harbor-Lantern"))
         self.assertEqual(UserProfile.objects.get(user=created_user).city, "Austin")
         self.assertEqual(UserPreferences.objects.get(user=created_user).preferences, {"language": "en"})
+
+    def test_create_adds_user_to_guest_group(self):
+        created_user = create_user_with_profile_and_preferences(build_registration_payload())
+
+        self.assertEqual(list(created_user.groups.values_list("name", flat=True)), ["Guest"])
+
+    def test_create_without_guest_group_fails_and_creates_no_user(self):
+        Group.objects.filter(name="Guest").delete()
+
+        with self.assertRaises(ImproperlyConfigured):
+            create_user_with_profile_and_preferences(build_registration_payload())
+        self.assertFalse(User.objects.filter(username="jdoe").exists())
 
     def test_create_with_duplicate_username_raises_validation_error(self):
         self.create_owner()

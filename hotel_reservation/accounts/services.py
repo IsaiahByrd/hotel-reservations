@@ -1,3 +1,5 @@
+from django.contrib.auth.models import Group
+from django.core.exceptions import ImproperlyConfigured
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
 from rest_framework.exceptions import NotFound, ValidationError
@@ -7,13 +9,27 @@ from .models import User, UserPreferences, UserProfile
 # services expect serializer.validated_data, never raw request data;
 # DRF turns the ValidationError/NotFound raised here into 400/404 responses
 
+GUEST_GROUP_NAME = "Guest"
+
+
+def get_guest_group():
+    """ returns the Guest group, which the init_groups command creates """
+    try:
+        return Group.objects.get(name=GUEST_GROUP_NAME)
+    except Group.DoesNotExist as exc:
+        raise ImproperlyConfigured(
+            f"The '{GUEST_GROUP_NAME}' group is missing; run 'manage.py init_groups'."
+        ) from exc
+
 
 def create_user_with_profile_and_preferences(user_data, profile_data=None, preferences_data=None):
-    """ creates a user, plus their profile and preferences when given, all-or-nothing """
+    """ creates a user in the Guest group, plus their profile and preferences when given, all-or-nothing """
     try:
         with transaction.atomic():
             # create_user hashes the password
             user = User.objects.create_user(**user_data)
+            # every new account starts as a guest; manager/admin roles are given separately
+            user.groups.add(get_guest_group())
             if profile_data:
                 UserProfile.objects.create(user=user, **profile_data)
             if preferences_data:
