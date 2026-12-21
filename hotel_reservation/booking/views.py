@@ -69,7 +69,7 @@ def cancel_booking(request, pk: int):
 
     booking = _get_visible_booking(request, pk)
     try:
-        booking = services.cancel_booking(booking, by_admin=_is_admin(request))
+        booking = services.cancel_booking(booking)
     except services.BookingError as exc:
         raise ValidationError({"detail": str(exc)}) from exc
     except payment_services.PaymentConfigurationError as exc:

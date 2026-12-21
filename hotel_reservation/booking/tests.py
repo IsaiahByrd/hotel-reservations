@@ -208,13 +208,6 @@ class CancelBookingServiceTest(BookingTestData):
         booking = self.book(days_from_now(0), days_from_now(2))
         self.assertEqual(services.cancel_booking(booking).status, Booking.Status.CANCELLED)
 
-    def test_only_administrator_cancels_after_check_in_day(self):
-        booking = self.book(days_from_now(-1), days_from_now(2))
-        with self.assertRaisesMessage(services.BookingError, "already started"):
-            services.cancel_booking(booking)
-        booking = services.cancel_booking(booking, by_admin=True)
-        self.assertEqual(booking.status, Booking.Status.CANCELLED)
-
     def test_only_paid_bookings_before_check_in_day_are_refundable(self):
         cases = [
             (1, Booking.Status.CONFIRMED, True),
@@ -422,14 +415,18 @@ class BookingApiTests(APITestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["status"], "cancelled")
 
-    def test_only_administrator_cancels_started_stay(self):
+    def test_nobody_cancels_paid_booking_from_check_in_day(self):
         booking_id = self.create_as(self.guest)
-        Booking.objects.filter(pk=booking_id).update(check_in=days_from_now(-1))
-        response = self.client.post(f"/api/v1/bookings/{booking_id}/cancel/")
-        self.assertEqual(response.status_code, 400)
-        self.client.force_authenticate(self.admin)
-        response = self.client.post(f"/api/v1/bookings/{booking_id}/cancel/")
-        self.assertEqual(response.status_code, 200)
+        Booking.objects.filter(pk=booking_id).update(
+            status=Booking.Status.CONFIRMED, check_in=days_from_now(0)
+        )
+        for user in (self.guest, self.admin):
+            with self.subTest(user=user.username):
+                self.client.force_authenticate(user)
+                response = self.client.post(f"/api/v1/bookings/{booking_id}/cancel/")
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("can't be cancelled", str(response.data["detail"]))
+        self.assertEqual(Booking.objects.get(pk=booking_id).status, Booking.Status.CONFIRMED)
 
     def test_booking_shows_if_it_is_refundable(self):
         booking_id = self.create_as(self.guest)
