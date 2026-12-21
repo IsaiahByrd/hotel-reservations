@@ -3,7 +3,11 @@ from datetime import date, timedelta
 from django.test import TestCase
 
 from accounts.models import User
-from accounts.serializers import UserPreferencesSerializer, UserProfileSerializer, UserSerializer
+from accounts.serializers import (
+    UserPreferencesSerializer,
+    UserProfileSerializer,
+    UserSerializer,
+)
 
 from .helpers import build_registration_payload
 

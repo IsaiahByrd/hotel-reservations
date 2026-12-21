@@ -1,6 +1,5 @@
-from rest_framework.permissions import BasePermission
-
 from accounts.permissions import IsAdministrator, IsGuest, IsManager
+from rest_framework.permissions import BasePermission
 
 
 class CanBook(BasePermission):

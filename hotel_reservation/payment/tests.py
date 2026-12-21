@@ -1,21 +1,20 @@
 from datetime import timedelta
-from io import StringIO
 from decimal import Decimal
+from io import StringIO
 from unittest.mock import patch
 
 import stripe
-
+from booking.models import Booking
+from booking.services import cancel_booking
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
-
-from booking.models import Booking
-from booking.services import cancel_booking
-from payment.models import Payment, PaymentMethod, Receipt, Refund, StripeCustomer
 from rooms.models import Room, RoomType
+
+from payment.models import Payment, PaymentMethod, Receipt, Refund, StripeCustomer
 
 
 @override_settings(STRIPE_SECRET_KEY="sk_test_unit_test", STRIPE_CURRENCY="usd")

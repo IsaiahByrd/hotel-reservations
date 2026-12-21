@@ -1,8 +1,8 @@
 from rest_framework import serializers
+from rooms.models import RoomType
 
 from booking import services
 from booking.models import Booking
-from rooms.models import RoomType
 
 
 class BookingSerializer(serializers.ModelSerializer):

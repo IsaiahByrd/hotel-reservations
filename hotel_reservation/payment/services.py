@@ -1,11 +1,11 @@
 import logging
+from decimal import Decimal
 
 import stripe
-from decimal import Decimal
+from booking.models import Booking
 from django.conf import settings
 from django.db import transaction
 
-from booking.models import Booking
 from payment.models import Payment, PaymentMethod, Receipt, Refund, StripeCustomer
 
 

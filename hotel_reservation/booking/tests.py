@@ -11,11 +11,11 @@ from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 from rest_framework.test import APIClient, APITestCase
+from rooms.models import Room, RoomType
 
 from booking import services
 from booking.models import Booking
 from booking.serializers import BookingSerializer
-from rooms.models import Room, RoomType
 
 
 def days_from_now(n):
@@ -645,10 +645,12 @@ class ConcurrentBookingTest(TransactionTestCase):
             both_saw_free_room.wait()
             return rooms
 
-        with patch("booking.services.available_rooms", find_rooms_then_wait):
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                futures = [pool.submit(func, arg) for func, arg in requests]
-                return [future.result().status_code for future in futures]
+        with (
+            patch("booking.services.available_rooms", find_rooms_then_wait),
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            futures = [pool.submit(func, arg) for func, arg in requests]
+            return [future.result().status_code for future in futures]
 
     def test_only_one_of_two_simultaneous_bookings_succeeds(self):
         first, second = self.guests

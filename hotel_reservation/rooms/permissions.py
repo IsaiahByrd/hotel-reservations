@@ -1,6 +1,5 @@
-from rest_framework.permissions import SAFE_METHODS, BasePermission, IsAdminUser
-
 from accounts.permissions import IsAdministrator, IsGuest, IsManager
+from rest_framework.permissions import SAFE_METHODS, BasePermission, IsAdminUser
 
 
 class CanManageRooms(BasePermission):

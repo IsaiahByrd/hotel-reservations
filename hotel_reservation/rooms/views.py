@@ -1,8 +1,8 @@
+from accounts.permissions import IsGuest
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 from rest_framework.status import HTTP_200_OK, HTTP_201_CREATED, HTTP_204_NO_CONTENT
 
-from accounts.permissions import IsGuest
 from . import services
 from .permissions import CanManageRooms
 
