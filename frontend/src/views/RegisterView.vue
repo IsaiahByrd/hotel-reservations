@@ -55,7 +55,7 @@ async function submit() {
       </label>
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
       <button type="submit" :disabled="submitting">
-        {{ submitting ? 'Creating account…' : 'Create account' }}
+        {{ submitting ? 'Creating Account…' : 'Create Account' }}
       </button>
     </form>
     <p>Already have an account? <RouterLink :to="{ name: 'login' }">Log in</RouterLink></p>

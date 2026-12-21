@@ -13,6 +13,6 @@ describe('App', () => {
     await router.isReady()
 
     expect(wrapper.text()).toContain('Welcome to Hotel Reservations')
-    expect(wrapper.text()).toContain('Log in')
+    expect(wrapper.text()).toContain('Log In')
   })
 })

@@ -16,11 +16,12 @@ async function logout() {
   <header>
     <RouterLink to="/" class="brand">Hotel Reservations</RouterLink>
     <nav v-if="auth.isLoggedIn">
+      <RouterLink :to="{ name: 'search' }">Find a Room</RouterLink>
       <RouterLink :to="{ name: 'account' }">{{ auth.user.username }}</RouterLink>
-      <button type="button" @click="logout">Log out</button>
+      <button type="button" @click="logout">Log Out</button>
     </nav>
     <nav v-else>
-      <RouterLink :to="{ name: 'login' }">Log in</RouterLink>
+      <RouterLink :to="{ name: 'login' }">Log In</RouterLink>
       <RouterLink :to="{ name: 'register' }">Register</RouterLink>
     </nav>
   </header>
