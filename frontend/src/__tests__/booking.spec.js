@@ -154,6 +154,8 @@ describe('booking pages', () => {
   it('cancels an unpaid booking after asking first', async () => {
     const wrapper = await mountAt('/bookings/42', BookingView, { id: '42' })
 
+    expect(wrapper.find('a[href="/bookings/42/change"]').text()).toBe('Change Booking')
+
     await buttonNamed(wrapper, 'Cancel Booking').trigger('click')
     expect(wrapper.text()).toContain('nothing will be charged')
     expect(posts()).toHaveLength(0)
@@ -183,6 +185,7 @@ describe('booking pages', () => {
     savedBooking = { ...savedBooking, status: 'cancelled' }
     let wrapper = await mountAt('/bookings/42', BookingView, { id: '42' })
     expect(buttonNamed(wrapper, 'Cancel Booking')).toBeUndefined()
+    expect(wrapper.find('a[href="/bookings/42/change"]').exists()).toBe(false)
 
     // paid, but too close to check-in for a refund
     savedBooking = { ...savedBooking, status: 'confirmed', refundable: false }

@@ -6,7 +6,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { cancelBooking, getBooking } from '@/api/bookings'
 import { getRoomType } from '@/api/rooms'
 import BookingStatusBadge from '@/components/BookingStatusBadge.vue'
-import { formatDate, formatPrice, todayISO } from '@/utils/roomSearch'
+import { canChangeBooking } from '@/utils/bookingPolicy'
+import { formatDate, formatPrice } from '@/utils/roomSearch'
 
 const props = defineProps({ id: { type: String, required: true } })
 const queryClient = useQueryClient()
@@ -27,12 +28,8 @@ const { data: roomType } = useQuery({
   enabled: computed(() => Boolean(booking.value)),
 })
 
-// only offer cancelling when the API would allow it; the API still enforces the policy
-const canCancel = computed(() => {
-  const { status, check_in, refundable } = booking.value ?? {}
-  if (status === 'pending') return check_in >= todayISO()
-  return status === 'confirmed' && refundable
-})
+// cancelling and changing follow the same policy
+const canChange = computed(() => Boolean(booking.value) && canChangeBooking(booking.value))
 
 const confirmingCancel = ref(false)
 
@@ -90,21 +87,17 @@ function closeCancel() {
           <dt class="text-base-content/70">Total</dt>
           <dd class="font-bold">{{ formatPrice(booking.total_price) }}</dd>
         </dl>
-        <div class="card-actions items-center justify-between">
-          <div class="flex flex-wrap gap-2">
-            <RouterLink :to="{ name: 'my-bookings' }" class="btn btn-ghost">My Bookings</RouterLink>
-            <RouterLink :to="{ name: 'search' }" class="btn btn-ghost"
-              >Find Another Room</RouterLink
-            >
-          </div>
-          <button
-            v-if="canCancel"
-            type="button"
-            class="btn btn-outline btn-error"
-            @click="confirmingCancel = true"
-          >
+        <div v-if="canChange" class="flex flex-wrap gap-2">
+          <RouterLink :to="{ name: 'change-booking', params: { id } }" class="btn btn-primary">
+            Change Booking
+          </RouterLink>
+          <button type="button" class="btn btn-outline btn-error" @click="confirmingCancel = true">
             Cancel Booking
           </button>
+        </div>
+        <div class="card-actions border-t border-base-300 pt-4">
+          <RouterLink :to="{ name: 'my-bookings' }" class="btn btn-ghost">My Bookings</RouterLink>
+          <RouterLink :to="{ name: 'search' }" class="btn btn-ghost">Find Another Room</RouterLink>
         </div>
       </template>
     </div>
