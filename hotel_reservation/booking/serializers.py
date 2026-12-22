@@ -63,11 +63,12 @@ class BookingListFilterSerializer(serializers.Serializer):
 
 
 class AvailabilitySearchSerializer(serializers.Serializer):
-    """ Dates and guest count for a room search. """
+    """ Dates and guest count for a room search, plus the booking being changed, if any. """
 
     check_in = serializers.DateField()
     check_out = serializers.DateField()
     num_guests = serializers.IntegerField(min_value=1)
+    booking = serializers.IntegerField(required=False, help_text="Booking being changed; its own room counts as free.")
 
     def validate(self, attrs):
         if attrs["check_out"] <= attrs["check_in"]:

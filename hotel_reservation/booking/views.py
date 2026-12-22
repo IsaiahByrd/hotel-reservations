@@ -83,10 +83,13 @@ def cancel_booking(request, pk: int):
 @api_view(["GET"])
 @permission_classes([CanBook])
 def search_room_types(request):
-    """ Room types with a free room for the given dates and guest count. """
+    """ Room types with a free room for the given dates and guest count, ignoring the booking being changed. """
 
     search = AvailabilitySearchSerializer(data=request.query_params)
     search.is_valid(raise_exception=True)
-    room_types = services.available_room_types(**search.validated_data)
-    data = AvailableRoomTypeSerializer(room_types, many=True, context=search.validated_data).data
+    stay = dict(search.validated_data)
+    booking_id = stay.pop("booking", None)
+    ignore = _get_visible_booking(request, booking_id) if booking_id is not None else None
+    room_types = services.available_room_types(**stay, ignore=ignore)
+    data = AvailableRoomTypeSerializer(room_types, many=True, context=stay).data
     return Response(data, status=HTTP_200_OK)
