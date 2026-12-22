@@ -57,86 +57,75 @@ const nights = computed(() =>
 </script>
 
 <template>
-  <section class="search-page">
-    <h1>Find a room</h1>
+  <section class="flex flex-col gap-6">
+    <h1 class="text-3xl font-bold">Find a room</h1>
 
-    <form class="form search-form" @submit.prevent="submit">
-      <label>
-        Check-in
-        <input v-model="form.checkIn" type="date" :min="today" required />
-      </label>
-      <label>
-        Check-out
-        <input v-model="form.checkOut" type="date" :min="form.checkIn || today" required />
-      </label>
-      <label>
-        Guests
-        <input v-model.number="form.guests" type="number" min="1" max="20" required />
-      </label>
-      <button type="submit">Search</button>
+    <form class="card bg-base-100 shadow-sm" @submit.prevent="submit">
+      <div class="card-body grid gap-4 sm:grid-cols-[1fr_1fr_8rem_auto] sm:items-end">
+        <label class="flex flex-col gap-1">
+          <span class="text-sm font-medium">Check-in</span>
+          <input v-model="form.checkIn" type="date" class="input w-full" :min="today" required />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-sm font-medium">Check-out</span>
+          <input
+            v-model="form.checkOut"
+            type="date"
+            class="input w-full"
+            :min="form.checkIn || today"
+            required
+          />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-sm font-medium">Guests</span>
+          <input
+            v-model.number="form.guests"
+            type="number"
+            class="input w-full"
+            min="1"
+            max="20"
+            required
+          />
+        </label>
+        <button type="submit" class="btn btn-primary">Search</button>
+      </div>
     </form>
-    <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
+    <div v-if="formError" role="alert" class="alert alert-error alert-soft">{{ formError }}</div>
 
-    <p v-if="!search">Choose your dates to see which rooms are available.</p>
-    <p v-else-if="isFetching">Searching…</p>
-    <p v-else-if="error" class="form-error" role="alert">{{ error.message }}</p>
-    <p v-else-if="roomTypes?.length === 0">
+    <p v-if="!search" class="text-base-content/70">
+      Choose your dates to see which rooms are available.
+    </p>
+    <p v-else-if="isFetching" class="flex items-center gap-2">
+      <span class="loading loading-sm loading-spinner"></span> Searching…
+    </p>
+    <div v-else-if="error" role="alert" class="alert alert-error alert-soft">
+      {{ error.message }}
+    </div>
+    <p v-else-if="roomTypes?.length === 0" class="text-base-content/70">
       No rooms are available for those dates. Try different dates or fewer guests.
     </p>
-    <ul v-else-if="roomTypes" class="results">
-      <li v-for="roomType in roomTypes" :key="roomType.id" class="result">
-        <h2>{{ roomType.name }}</h2>
-        <p>{{ roomType.description }}</p>
-        <p>Sleeps up to {{ roomType.max_guests }}</p>
-        <p class="price">
-          <strong>{{ formatPrice(roomType.total_price) }}</strong>
-          for {{ nights }} {{ nights === 1 ? 'night' : 'nights' }} ({{
-            formatPrice(roomType.base_price)
-          }}
-          per night)
-        </p>
-        <RouterLink :to="bookingLink(roomType)" class="button-link">Book This Room</RouterLink>
+    <ul v-else-if="roomTypes" class="flex flex-col gap-4">
+      <li v-for="roomType in roomTypes" :key="roomType.id" class="card bg-base-100 shadow-sm">
+        <div class="card-body gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div class="flex flex-col gap-1">
+            <h2 class="card-title">{{ roomType.name }}</h2>
+            <p>{{ roomType.description }}</p>
+            <p class="text-sm text-base-content/70">Sleeps up to {{ roomType.max_guests }}</p>
+          </div>
+          <div class="flex shrink-0 flex-col gap-2 sm:items-end">
+            <p class="sm:text-right">
+              <span class="text-xl font-bold">{{ formatPrice(roomType.total_price) }}</span>
+              for {{ nights }} {{ nights === 1 ? 'night' : 'nights' }}
+              <span class="block text-sm text-base-content/70">
+                {{ formatPrice(roomType.base_price) }} per night
+              </span>
+            </p>
+            <RouterLink :to="bookingLink(roomType)" class="btn btn-primary">
+              Book This Room
+            </RouterLink>
+          </div>
+        </div>
       </li>
     </ul>
   </section>
 </template>
-
-<style scoped>
-.search-page {
-  max-width: 48rem;
-  margin: 2rem auto;
-  padding: 0 1rem;
-}
-
-.search-form {
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: flex-end;
-}
-
-.search-form label {
-  flex: 1 1 10rem;
-}
-
-.results {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-  padding: 0;
-  list-style: none;
-}
-
-.result {
-  padding: 1rem;
-  border: 1px solid #ddd;
-  border-radius: 4px;
-}
-
-.result h2 {
-  margin-top: 0;
-}
-
-.price {
-  margin-bottom: 0;
-}
-</style>

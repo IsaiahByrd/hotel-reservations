@@ -15,6 +15,12 @@ const STATUS_LABELS = {
   cancelled: 'Cancelled',
 }
 
+const STATUS_BADGES = {
+  pending: 'badge-warning',
+  confirmed: 'badge-success',
+  cancelled: 'badge-neutral',
+}
+
 const {
   data: booking,
   error,
@@ -33,43 +39,41 @@ const { data: roomType } = useQuery({
 </script>
 
 <template>
-  <section class="form-page">
-    <p v-if="isPending">Loading…</p>
-    <p v-else-if="error" class="form-error" role="alert">{{ error.message }}</p>
-    <template v-else>
-      <h1>Booking #{{ booking.id }}</h1>
-      <p class="status">{{ STATUS_LABELS[booking.status] ?? booking.status }}</p>
-      <p v-if="booking.status === 'pending'">
-        Your room is being held. Online payment is coming soon; unpaid bookings are released after a
-        short time.
+  <section class="card mx-auto max-w-lg bg-base-100 shadow-md">
+    <div class="card-body gap-4">
+      <p v-if="isPending" class="flex items-center gap-2">
+        <span class="loading loading-sm loading-spinner"></span> Loading…
       </p>
-      <dl class="details">
-        <dt>Room</dt>
-        <dd>{{ roomType?.name ?? '…' }}</dd>
-        <dt>Check-in</dt>
-        <dd>{{ formatDate(booking.check_in) }}</dd>
-        <dt>Check-out</dt>
-        <dd>{{ formatDate(booking.check_out) }}</dd>
-        <dt>Guests</dt>
-        <dd>{{ booking.num_guests }}</dd>
-        <dt>Total</dt>
-        <dd>{{ formatPrice(booking.total_price) }}</dd>
-      </dl>
-      <RouterLink :to="{ name: 'search' }">Find another room</RouterLink>
-    </template>
+      <div v-else-if="error" role="alert" class="alert alert-error alert-soft">
+        {{ error.message }}
+      </div>
+      <template v-else>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h1 class="card-title text-2xl">Booking #{{ booking.id }}</h1>
+          <span class="badge" :class="STATUS_BADGES[booking.status]">
+            {{ STATUS_LABELS[booking.status] ?? booking.status }}
+          </span>
+        </div>
+        <div v-if="booking.status === 'pending'" role="status" class="alert alert-info alert-soft">
+          Your room is being held. Online payment is coming soon; unpaid bookings are released after
+          a short time.
+        </div>
+        <dl class="grid grid-cols-[max-content_1fr] gap-x-8 gap-y-2">
+          <dt class="text-base-content/70">Room</dt>
+          <dd class="font-medium">{{ roomType?.name ?? '…' }}</dd>
+          <dt class="text-base-content/70">Check-in</dt>
+          <dd>{{ formatDate(booking.check_in) }}</dd>
+          <dt class="text-base-content/70">Check-out</dt>
+          <dd>{{ formatDate(booking.check_out) }}</dd>
+          <dt class="text-base-content/70">Guests</dt>
+          <dd>{{ booking.num_guests }}</dd>
+          <dt class="text-base-content/70">Total</dt>
+          <dd class="font-bold">{{ formatPrice(booking.total_price) }}</dd>
+        </dl>
+        <div class="card-actions">
+          <RouterLink :to="{ name: 'search' }" class="btn btn-ghost">Find Another Room</RouterLink>
+        </div>
+      </template>
+    </div>
   </section>
 </template>
-
-<style scoped>
-.status {
-  font-weight: bold;
-}
-
-.details dt {
-  font-weight: bold;
-}
-
-.details dd {
-  margin: 0 0 0.75rem;
-}
-</style>

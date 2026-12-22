@@ -39,3 +39,15 @@ A hotel reservation platform with a Django REST Framework API, a PostgreSQL data
 - Log out at `DELETE /_allauth/app/v1/auth/session`. A 401 response means the logout succeeded.
 - Tokens are signed with RS256 using `JWT_PRIVATE_KEY`. Locally it lives in `.env`; in production it lives in AWS Secrets Manager.
 - Every `/api/` endpoint requires login unless its view opts out. Registration (`POST /api/v1/accounts/register/`) is the only one that does.
+
+### UI: Tailwind CSS with daisyUI
+
+**Decision:** the Vue app is styled with Tailwind CSS and daisyUI's components and its `corporate` theme. This is the spec's "equivalent design system" option rather than Vuetify, PrimeVue or Quasar.
+
+**Why**
+- **Plain HTML:** daisyUI is CSS classes (`btn`, `card`, `alert`), not Vue components, so pages stay ordinary templates with no library-specific components or props to learn.
+- **Consistent:** every page uses the same few building blocks and theme colors. Changing the theme in `frontend/src/assets/main.css` restyles the whole site.
+- **Small:** Tailwind only ships the classes the pages use.
+
+**Trade-offs accepted**
+- **No built-in data tables or charts:** the admin dashboard's sortable tables and the occupancy and revenue charts have to be built by hand or with a small chart library.

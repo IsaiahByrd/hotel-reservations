@@ -1,0 +1,6 @@
+@import 'tailwindcss';
+
+/* daisyUI components; change the theme name to restyle the whole site */
+@plugin "daisyui" {
+  themes: corporate --default;
+}

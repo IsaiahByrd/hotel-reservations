@@ -38,23 +38,34 @@ async function submit() {
 </script>
 
 <template>
-  <section class="form-page">
-    <h1>Log in</h1>
-    <form class="form" @submit.prevent="submit">
-      <label>
-        Username or email
-        <input v-model="identifier" autocomplete="username" required />
-      </label>
-      <label>
-        Password
-        <input v-model="password" type="password" autocomplete="current-password" required />
-      </label>
-      <p v-if="error" class="form-error" role="alert">{{ error }}</p>
-      <button type="submit" :disabled="submitting">
-        {{ submitting ? 'Logging In…' : 'Log In' }}
-      </button>
-    </form>
-    <GoogleSignInButton @signed-in="goToRedirect" />
-    <p>No account yet? <RouterLink :to="{ name: 'register' }">Register</RouterLink></p>
+  <section class="card mx-auto max-w-sm bg-base-100 shadow-md">
+    <div class="card-body gap-4">
+      <h1 class="card-title text-2xl">Log in</h1>
+      <form class="flex flex-col gap-4" @submit.prevent="submit">
+        <label class="flex flex-col gap-1">
+          <span class="text-sm font-medium">Username or email</span>
+          <input v-model="identifier" class="input w-full" autocomplete="username" required />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-sm font-medium">Password</span>
+          <input
+            v-model="password"
+            type="password"
+            class="input w-full"
+            autocomplete="current-password"
+            required
+          />
+        </label>
+        <div v-if="error" role="alert" class="alert alert-error alert-soft">{{ error }}</div>
+        <button type="submit" class="btn w-full btn-primary" :disabled="submitting">
+          {{ submitting ? 'Logging In…' : 'Log In' }}
+        </button>
+      </form>
+      <GoogleSignInButton @signed-in="goToRedirect" />
+      <p class="text-center text-sm">
+        No account yet?
+        <RouterLink :to="{ name: 'register' }" class="link link-primary">Register</RouterLink>
+      </p>
+    </div>
   </section>
 </template>
