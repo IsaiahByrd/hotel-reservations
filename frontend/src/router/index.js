@@ -39,6 +39,12 @@ const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      path: '/bookings',
+      name: 'my-bookings',
+      component: () => import('@/views/MyBookingsView.vue'),
+      meta: { requiresAuth: true },
+    },
+    {
       path: '/bookings/:id(\\d+)',
       name: 'booking',
       component: () => import('@/views/BookingView.vue'),

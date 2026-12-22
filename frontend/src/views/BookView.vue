@@ -46,6 +46,7 @@ const {
   mutationFn: () => createBooking(choice.value),
   onSuccess: (created) => {
     queryClient.invalidateQueries({ queryKey: ['room-search'] })
+    queryClient.invalidateQueries({ queryKey: ['bookings', 'list'] })
     // replace, so the back button can't return here and book twice
     router.replace({ name: 'booking', params: { id: created.id } })
   },

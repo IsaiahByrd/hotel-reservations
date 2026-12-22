@@ -44,6 +44,9 @@ describe('booking pages', () => {
   let fetchMock
   // POST /api/v1/bookings/ replies with this unless a test changes it
   let createReply
+  // GET /api/v1/bookings/42/ and POST .../cancel/ reply with these unless a test changes them
+  let savedBooking
+  let cancelReply
 
   beforeEach(() => {
     localStorage.clear()
@@ -52,20 +55,22 @@ describe('booking pages', () => {
     auth.user = { id: 7, username: 'guest' }
     auth.accessToken = 'access-1'
     createReply = () => reply(201, { id: 42, status: 'pending' })
+    savedBooking = {
+      id: 42,
+      room_type: 3,
+      check_in: '2027-01-10',
+      check_out: '2027-01-12',
+      num_guests: 2,
+      total_price: '300.00',
+      status: 'pending',
+      refundable: false,
+    }
+    cancelReply = () => reply(200, { ...savedBooking, status: 'cancelled' })
     fetchMock = vi.fn(async (url, options) => {
       if (url.startsWith('/api/v1/bookings/search/')) return reply(200, [DELUXE])
       if (url === '/api/v1/bookings/' && options.method === 'POST') return createReply()
-      if (url === '/api/v1/bookings/42/') {
-        return reply(200, {
-          id: 42,
-          room_type: 3,
-          check_in: '2027-01-10',
-          check_out: '2027-01-12',
-          num_guests: 2,
-          total_price: '300.00',
-          status: 'pending',
-        })
-      }
+      if (url === '/api/v1/bookings/42/') return reply(200, savedBooking)
+      if (url === '/api/v1/bookings/42/cancel/' && options.method === 'POST') return cancelReply()
       if (url === '/api/v1/rooms/types/3/') return reply(200, DELUXE)
       return reply(404, { detail: 'Not found.' })
     })
@@ -141,5 +146,61 @@ describe('booking pages', () => {
     expect(wrapper.text()).toContain('Booking #42')
     expect(wrapper.text()).toContain('Awaiting payment')
     expect(wrapper.text()).toContain('$300.00')
+  })
+
+  const buttonNamed = (wrapper, name) =>
+    wrapper.findAll('button').find((button) => button.text() === name)
+
+  it('cancels an unpaid booking after asking first', async () => {
+    const wrapper = await mountAt('/bookings/42', BookingView, { id: '42' })
+
+    await buttonNamed(wrapper, 'Cancel Booking').trigger('click')
+    expect(wrapper.text()).toContain('nothing will be charged')
+    expect(posts()).toHaveLength(0)
+
+    // the second "Cancel Booking" is the one in the dialog
+    await wrapper
+      .findAll('button')
+      .filter((b) => b.text() === 'Cancel Booking')[1]
+      .trigger('click')
+    await flushPromises()
+
+    expect(posts().map(([url]) => url)).toEqual(['/api/v1/bookings/42/cancel/'])
+    expect(wrapper.text()).toContain('Cancelled')
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(buttonNamed(wrapper, 'Cancel Booking')).toBeUndefined()
+  })
+
+  it('offers a refund when cancelling a paid booking', async () => {
+    savedBooking = { ...savedBooking, status: 'confirmed', refundable: true }
+    const wrapper = await mountAt('/bookings/42', BookingView, { id: '42' })
+
+    await buttonNamed(wrapper, 'Cancel Booking').trigger('click')
+    expect(wrapper.text()).toContain('full refund of $300.00')
+  })
+
+  it("doesn't offer cancelling when the policy doesn't allow it", async () => {
+    savedBooking = { ...savedBooking, status: 'cancelled' }
+    let wrapper = await mountAt('/bookings/42', BookingView, { id: '42' })
+    expect(buttonNamed(wrapper, 'Cancel Booking')).toBeUndefined()
+
+    // paid, but too close to check-in for a refund
+    savedBooking = { ...savedBooking, status: 'confirmed', refundable: false }
+    wrapper = await mountAt('/bookings/42', BookingView, { id: '42' })
+    expect(buttonNamed(wrapper, 'Cancel Booking')).toBeUndefined()
+  })
+
+  it('shows why the server refused to cancel', async () => {
+    cancelReply = () => reply(400, { detail: 'This stay has already started.' })
+    const wrapper = await mountAt('/bookings/42', BookingView, { id: '42' })
+
+    await buttonNamed(wrapper, 'Cancel Booking').trigger('click')
+    await wrapper
+      .findAll('button')
+      .filter((b) => b.text() === 'Cancel Booking')[1]
+      .trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[role="dialog"]').text()).toContain('This stay has already started.')
   })
 })

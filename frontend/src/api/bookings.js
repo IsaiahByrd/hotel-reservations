@@ -17,6 +17,7 @@ import { apiRequest } from '@/api/client'
 /**
  * @typedef {object} Booking
  * @property {number} id
+ * @property {number} guest id of the user who booked
  * @property {number} room_type room type id
  * @property {string} check_in YYYY-MM-DD
  * @property {string} check_out YYYY-MM-DD
@@ -66,4 +67,22 @@ export function createBooking({ roomTypeId, checkIn, checkOut, guests }) {
  */
 export function getBooking(id) {
   return apiRequest(`/api/v1/bookings/${id}/`)
+}
+
+/**
+ * Lists bookings: the user's own, or every guest's for administrators.
+ * @param {'upcoming'|'past'} when past includes cancelled bookings
+ * @returns {Promise<Booking[]>} upcoming soonest first, past most recent first
+ */
+export function listBookings(when) {
+  return apiRequest(`/api/v1/bookings/?${new URLSearchParams({ when })}`)
+}
+
+/**
+ * Cancels a booking; the server refunds it if it was paid and the policy allows.
+ * @param {number} id
+ * @returns {Promise<Booking>} the cancelled booking
+ */
+export function cancelBooking(id) {
+  return apiRequest(`/api/v1/bookings/${id}/cancel/`, { method: 'POST' })
 }

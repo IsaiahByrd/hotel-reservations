@@ -23,6 +23,13 @@ async function logout() {
           Find a Room
         </RouterLink>
         <RouterLink
+          :to="{ name: 'my-bookings' }"
+          class="btn btn-ghost btn-sm"
+          active-class="btn-active"
+        >
+          My Bookings
+        </RouterLink>
+        <RouterLink
           :to="{ name: 'account' }"
           class="btn btn-ghost btn-sm"
           active-class="btn-active"

@@ -1,25 +1,15 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { useQuery } from '@tanstack/vue-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 
-import { getBooking } from '@/api/bookings'
+import { cancelBooking, getBooking } from '@/api/bookings'
 import { getRoomType } from '@/api/rooms'
-import { formatDate, formatPrice } from '@/utils/roomSearch'
+import BookingStatusBadge from '@/components/BookingStatusBadge.vue'
+import { formatDate, formatPrice, todayISO } from '@/utils/roomSearch'
 
 const props = defineProps({ id: { type: String, required: true } })
-
-const STATUS_LABELS = {
-  pending: 'Awaiting payment',
-  confirmed: 'Confirmed',
-  cancelled: 'Cancelled',
-}
-
-const STATUS_BADGES = {
-  pending: 'badge-warning',
-  confirmed: 'badge-success',
-  cancelled: 'badge-neutral',
-}
+const queryClient = useQueryClient()
 
 const {
   data: booking,
@@ -36,6 +26,38 @@ const { data: roomType } = useQuery({
   queryFn: () => getRoomType(booking.value.room_type),
   enabled: computed(() => Boolean(booking.value)),
 })
+
+// only offer cancelling when the API would allow it; the API still enforces the policy
+const canCancel = computed(() => {
+  const { status, check_in, refundable } = booking.value ?? {}
+  if (status === 'pending') return check_in >= todayISO()
+  return status === 'confirmed' && refundable
+})
+
+const confirmingCancel = ref(false)
+
+const {
+  mutate: cancel,
+  isPending: cancelling,
+  error: cancelError,
+  reset: resetCancel,
+} = useMutation({
+  mutationFn: () => cancelBooking(props.id),
+  onSuccess: (cancelled) => {
+    queryClient.setQueryData(['bookings', props.id], cancelled)
+    queryClient.invalidateQueries({ queryKey: ['bookings', 'list'] })
+    // the dates are free again
+    queryClient.invalidateQueries({ queryKey: ['room-search'] })
+    confirmingCancel.value = false
+  },
+  // the booking may have changed since it loaded, e.g. cancelled in another tab
+  onError: () => queryClient.invalidateQueries({ queryKey: ['bookings', props.id] }),
+})
+
+function closeCancel() {
+  confirmingCancel.value = false
+  resetCancel()
+}
 </script>
 
 <template>
@@ -50,9 +72,7 @@ const { data: roomType } = useQuery({
       <template v-else>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h1 class="card-title text-2xl">Booking #{{ booking.id }}</h1>
-          <span class="badge" :class="STATUS_BADGES[booking.status]">
-            {{ STATUS_LABELS[booking.status] ?? booking.status }}
-          </span>
+          <BookingStatusBadge :status="booking.status" />
         </div>
         <div v-if="booking.status === 'pending'" role="status" class="alert alert-info alert-soft">
           Your room is being held. Online payment is coming soon; unpaid bookings are released after
@@ -70,10 +90,54 @@ const { data: roomType } = useQuery({
           <dt class="text-base-content/70">Total</dt>
           <dd class="font-bold">{{ formatPrice(booking.total_price) }}</dd>
         </dl>
-        <div class="card-actions">
-          <RouterLink :to="{ name: 'search' }" class="btn btn-ghost">Find Another Room</RouterLink>
+        <div class="card-actions items-center justify-between">
+          <div class="flex flex-wrap gap-2">
+            <RouterLink :to="{ name: 'my-bookings' }" class="btn btn-ghost">My Bookings</RouterLink>
+            <RouterLink :to="{ name: 'search' }" class="btn btn-ghost"
+              >Find Another Room</RouterLink
+            >
+          </div>
+          <button
+            v-if="canCancel"
+            type="button"
+            class="btn btn-outline btn-error"
+            @click="confirmingCancel = true"
+          >
+            Cancel Booking
+          </button>
         </div>
       </template>
+    </div>
+
+    <div
+      v-if="confirmingCancel"
+      class="modal-open modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="cancel-title"
+    >
+      <div class="modal-box flex flex-col gap-4">
+        <h2 id="cancel-title" class="text-lg font-bold">Cancel this booking?</h2>
+        <p>
+          {{ roomType?.name ?? 'Your room' }}, {{ formatDate(booking.check_in) }} to
+          {{ formatDate(booking.check_out) }}.
+        </p>
+        <p v-if="booking.status === 'confirmed'">
+          You'll get a full refund of {{ formatPrice(booking.total_price) }}.
+        </p>
+        <p v-else>You haven't paid for this booking, so nothing will be charged.</p>
+        <div v-if="cancelError" role="alert" class="alert alert-error alert-soft">
+          {{ cancelError.message }}
+        </div>
+        <div class="modal-action mt-0">
+          <button type="button" class="btn btn-ghost" :disabled="cancelling" @click="closeCancel">
+            Keep Booking
+          </button>
+          <button type="button" class="btn btn-error" :disabled="cancelling" @click="cancel()">
+            {{ cancelling ? 'Cancelling…' : 'Cancel Booking' }}
+          </button>
+        </div>
+      </div>
     </div>
   </section>
 </template>
