@@ -12,3 +12,11 @@ import { apiRequest } from '@/api/client'
 export function getRoomType(id) {
   return apiRequest(`/api/v1/rooms/types/${id}/`)
 }
+
+/**
+ * Lists every room type, e.g. to look up names by id.
+ * @returns {Promise<Array<{id: number, name: string, description: string, max_guests: number}>>}
+ */
+export function listRoomTypes() {
+  return apiRequest('/api/v1/rooms/types/')
+}

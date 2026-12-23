@@ -38,10 +38,13 @@ def available_rooms(room_type: RoomType, check_in: date, check_out: date, ignore
     )
 
 
-def available_room_types(check_in: date, check_out: date, num_guests: int):
-    """ Room types that fit the guests and have a free room for the given dates. """
+def available_room_types(check_in: date, check_out: date, num_guests: int, ignore: Booking | None = None):
+    """ Room types that fit the guests and have a free room for the given dates, optionally ignoring one booking. """
+    taken = overlapping_bookings(check_in, check_out)
+    if ignore is not None:
+        taken = taken.exclude(pk=ignore.pk)
     free_room = Room.objects.filter(room_type=OuterRef("pk"), available=True).exclude(
-        id__in=overlapping_bookings(check_in, check_out).values("room_id")
+        id__in=taken.values("room_id")
     )
     return (
         RoomType.objects.filter(max_guests__gte=num_guests)

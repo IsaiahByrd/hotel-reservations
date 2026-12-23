@@ -588,6 +588,20 @@ class BookingApiTests(APITestCase):
         response = self.search(check_out=days_from_now(9).isoformat())
         self.assertEqual(response.status_code, 400)
 
+    def test_search_ignores_the_booking_being_changed(self):
+        booking_id = self.create_as(self.guest)
+        later = {"check_in": days_from_now(11).isoformat(), "check_out": days_from_now(13).isoformat()}
+        self.assertEqual(self.search(**later).data, [])
+        response = self.search(**later, booking=booking_id)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([room_type["id"] for room_type in response.data], [self.room_type.pk])
+
+    def test_search_with_another_guests_booking_returns_404(self):
+        booking_id = self.create_as(self.guest)
+        self.client.force_authenticate(self.other_guest)
+        response = self.search(booking=booking_id)
+        self.assertEqual(response.status_code, 404)
+
     def test_search_with_missing_params_returns_400(self):
         self.client.force_authenticate(self.guest)
         response = self.client.get("/api/v1/bookings/search/")
