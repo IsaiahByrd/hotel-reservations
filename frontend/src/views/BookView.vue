@@ -55,65 +55,57 @@ const {
 </script>
 
 <template>
-  <section class="form-page">
-    <h1>Review your booking</h1>
+  <section class="card mx-auto max-w-lg bg-base-100 shadow-md">
+    <div class="card-body gap-4">
+      <h1 class="card-title text-2xl">Review your booking</h1>
 
-    <template v-if="!choice">
-      <p>This booking link is incomplete.</p>
-      <RouterLink :to="{ name: 'search' }">Search for a room</RouterLink>
-    </template>
-    <p v-else-if="checking">Checking availability…</p>
-    <p v-else-if="searchError" class="form-error" role="alert">{{ searchError.message }}</p>
-    <template v-else-if="!roomType">
-      <p>Sorry, this room is no longer available for these dates.</p>
-      <RouterLink :to="backToSearch">Back to search results</RouterLink>
-    </template>
-    <template v-else>
-      <dl class="details">
-        <dt>Room</dt>
-        <dd>{{ roomType.name }}</dd>
-        <dt>Check-in</dt>
-        <dd>{{ formatDate(choice.checkIn) }}</dd>
-        <dt>Check-out</dt>
-        <dd>{{ formatDate(choice.checkOut) }}</dd>
-        <dt>Guests</dt>
-        <dd>{{ choice.guests }}</dd>
-        <dt>Total</dt>
-        <dd>
-          {{ formatPrice(roomType.total_price) }} for {{ nights }}
-          {{ nights === 1 ? 'night' : 'nights' }}
-        </dd>
-      </dl>
-      <p>We'll hold this room for a short time while you pay.</p>
-      <p v-if="bookingError" class="form-error" role="alert">{{ bookingError.message }}</p>
-      <div class="actions">
-        <button type="button" :disabled="booking" @click="confirm()">
-          {{ booking ? 'Booking…' : 'Confirm Booking' }}
-        </button>
-        <RouterLink :to="backToSearch">Back to search results</RouterLink>
+      <template v-if="!choice">
+        <p>This booking link is incomplete.</p>
+        <RouterLink :to="{ name: 'search' }" class="link link-primary"
+          >Search for a room</RouterLink
+        >
+      </template>
+      <p v-else-if="checking" class="flex items-center gap-2">
+        <span class="loading loading-sm loading-spinner"></span> Checking availability…
+      </p>
+      <div v-else-if="searchError" role="alert" class="alert alert-error alert-soft">
+        {{ searchError.message }}
       </div>
-    </template>
+      <template v-else-if="!roomType">
+        <div role="alert" class="alert alert-warning alert-soft">
+          Sorry, this room is no longer available for these dates.
+        </div>
+        <RouterLink :to="backToSearch" class="link link-primary">Back to search results</RouterLink>
+      </template>
+      <template v-else>
+        <dl class="grid grid-cols-[max-content_1fr] gap-x-8 gap-y-2">
+          <dt class="text-base-content/70">Room</dt>
+          <dd class="font-medium">{{ roomType.name }}</dd>
+          <dt class="text-base-content/70">Check-in</dt>
+          <dd>{{ formatDate(choice.checkIn) }}</dd>
+          <dt class="text-base-content/70">Check-out</dt>
+          <dd>{{ formatDate(choice.checkOut) }}</dd>
+          <dt class="text-base-content/70">Guests</dt>
+          <dd>{{ choice.guests }}</dd>
+          <dt class="text-base-content/70">Total</dt>
+          <dd>
+            <span class="font-bold">{{ formatPrice(roomType.total_price) }}</span> for {{ nights }}
+            {{ nights === 1 ? 'night' : 'nights' }}
+          </dd>
+        </dl>
+        <p class="text-sm text-base-content/70">
+          We'll hold this room for a short time while you pay.
+        </p>
+        <div v-if="bookingError" role="alert" class="alert alert-error alert-soft">
+          {{ bookingError.message }}
+        </div>
+        <div class="card-actions items-center justify-between">
+          <RouterLink :to="backToSearch" class="btn btn-ghost">Back to search results</RouterLink>
+          <button type="button" class="btn btn-primary" :disabled="booking" @click="confirm()">
+            {{ booking ? 'Booking…' : 'Confirm Booking' }}
+          </button>
+        </div>
+      </template>
+    </div>
   </section>
 </template>
-
-<style scoped>
-.details dt {
-  font-weight: bold;
-}
-
-.details dd {
-  margin: 0 0 0.75rem;
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1rem;
-  align-items: center;
-}
-
-.actions button {
-  padding: 0.75rem 1.5rem;
-  font-size: 1rem;
-}
-</style>

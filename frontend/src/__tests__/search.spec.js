@@ -85,9 +85,10 @@ describe('SearchView', () => {
     expect(fetchMock.mock.calls[0][0]).toBe(
       '/api/v1/bookings/search/?check_in=2027-01-10&check_out=2027-01-12&num_guests=2',
     )
-    expect(wrapper.text()).toContain('$300.00 for 2 nights ($150.00 per night)')
+    expect(wrapper.text()).toContain('$300.00 for 2 nights')
+    expect(wrapper.text()).toContain('$150.00 per night')
     expect(wrapper.find('input[type="date"]').element.value).toBe('2027-01-10')
-    expect(wrapper.find('a.button-link').attributes('href')).toBe(
+    expect(wrapper.find('a.btn').attributes('href')).toBe(
       '/book?check_in=2027-01-10&check_out=2027-01-12&guests=2&room_type=1',
     )
   })

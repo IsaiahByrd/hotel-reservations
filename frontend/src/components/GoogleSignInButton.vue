@@ -68,24 +68,10 @@ function loadGoogleScript() {
 
 <template>
   <!-- hidden until a Google client ID is configured -->
-  <div v-if="clientId" class="google-sign-in">
-    <p class="divider">or</p>
+  <div v-if="clientId" class="google-sign-in flex flex-col items-center gap-2">
+    <p class="divider my-0 w-full">or</p>
     <div ref="buttonEl"></div>
-    <p v-if="signingIn">Signing in…</p>
-    <p v-if="error" class="form-error" role="alert">{{ error }}</p>
+    <p v-if="signingIn" class="text-sm">Signing in…</p>
+    <p v-if="error" role="alert" class="alert w-full alert-error alert-soft">{{ error }}</p>
   </div>
 </template>
-
-<style scoped>
-.google-sign-in {
-  display: flex;
-  margin-top: 1rem;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.google-sign-in p {
-  margin: 0;
-}
-</style>

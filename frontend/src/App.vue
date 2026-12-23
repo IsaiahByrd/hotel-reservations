@@ -13,102 +13,33 @@ async function logout() {
 </script>
 
 <template>
-  <header>
-    <RouterLink to="/" class="brand">Hotel Reservations</RouterLink>
-    <nav v-if="auth.isLoggedIn">
-      <RouterLink :to="{ name: 'search' }">Find a Room</RouterLink>
-      <RouterLink :to="{ name: 'account' }">{{ auth.user.username }}</RouterLink>
-      <button type="button" @click="logout">Log Out</button>
-    </nav>
-    <nav v-else>
-      <RouterLink :to="{ name: 'login' }">Log In</RouterLink>
-      <RouterLink :to="{ name: 'register' }">Register</RouterLink>
+  <header class="navbar flex-wrap gap-2 bg-base-100 px-4 shadow-sm">
+    <div class="flex-1">
+      <RouterLink to="/" class="px-2 text-xl font-semibold">Hotel Reservations</RouterLink>
+    </div>
+    <nav class="flex flex-wrap items-center gap-1">
+      <template v-if="auth.isLoggedIn">
+        <RouterLink :to="{ name: 'search' }" class="btn btn-ghost btn-sm" active-class="btn-active">
+          Find a Room
+        </RouterLink>
+        <RouterLink
+          :to="{ name: 'account' }"
+          class="btn btn-ghost btn-sm"
+          active-class="btn-active"
+        >
+          {{ auth.user.username }}
+        </RouterLink>
+        <button type="button" class="btn btn-outline btn-sm" @click="logout">Log Out</button>
+      </template>
+      <template v-else>
+        <RouterLink :to="{ name: 'login' }" class="btn btn-ghost btn-sm" active-class="btn-active">
+          Log In
+        </RouterLink>
+        <RouterLink :to="{ name: 'register' }" class="btn btn-sm btn-primary">Register</RouterLink>
+      </template>
     </nav>
   </header>
-  <main>
+  <main class="mx-auto max-w-5xl px-4 py-8">
     <RouterView />
   </main>
 </template>
-
-<style>
-body {
-  margin: 0;
-  font-family: system-ui, sans-serif;
-}
-
-/* plain shared form styles until the component library replaces them */
-.form-page {
-  max-width: 24rem;
-  margin: 2rem auto;
-  padding: 0 1rem;
-}
-
-.form {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.form label {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.form input {
-  padding: 0.5rem;
-  font-size: 1rem;
-}
-
-.form button {
-  padding: 0.75rem;
-  font-size: 1rem;
-}
-
-.button-link {
-  display: inline-block;
-  padding: 0.5rem 1rem;
-  border: 1px solid #767676;
-  border-radius: 2px;
-  background: #efefef;
-  color: inherit;
-  text-decoration: none;
-}
-
-.divider {
-  text-align: center;
-  color: #666;
-}
-
-.form-error {
-  margin: 0;
-  color: #b00020;
-}
-</style>
-
-<style scoped>
-header {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: center;
-  justify-content: space-between;
-  padding: 1rem;
-  border-bottom: 1px solid #ddd;
-}
-
-nav {
-  display: flex;
-  gap: 1rem;
-  align-items: center;
-}
-
-a {
-  color: inherit;
-}
-
-.brand {
-  font-weight: bold;
-  text-decoration: none;
-}
-</style>
