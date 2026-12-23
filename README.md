@@ -51,3 +51,17 @@ A hotel reservation platform with a Django REST Framework API, a PostgreSQL data
 
 **Trade-offs accepted**
 - **No built-in data tables or charts:** the admin dashboard's sortable tables and the occupancy and revenue charts have to be built by hand or with a small chart library.
+### Sign in with Google alongside passwords
+
+**Decision:** users can sign in with Google or with a username and password. Google sign-in uses allauth's token flow: Google's button gives the Vue app an ID token, the app posts it to `POST /_allauth/app/v1/auth/provider/token`, and allauth replies with the same tokens as a password login.
+
+- **Why Google:** allauth can verify Google's ID token directly using only the client ID, so no redirect back and forth is needed. GitHub has no such option in allauth, and Facebook needs Meta's app review before the public can use it.
+- **Why keep passwords:** the spec requires at least one OAuth provider, not only OAuth. Password accounts make it easy to set up manager and administrator demo accounts and sample data.
+- **Matching emails aren't linked** (`SOCIALACCOUNT_EMAIL_AUTHENTICATION = False`). Registration doesn't verify email addresses, so automatically linking would let someone register a password account with another person's address and take over their later Google sign-in. A Google sign-in whose email already has a password account is refused with a 401. Revisit this once registration verifies emails.
+- **Roles:** Google sign-ups don't go through the register endpoint, so `accounts.adapters.SocialAccountAdapter` adds them to the Guest group.
+
+**Setup**
+1. In Google Cloud Console, create a project and an OAuth consent screen (External, left in Testing, with your Google accounts added as test users; scopes: email and profile).
+2. Create an OAuth client ID of type **Web application** with Authorized JavaScript origins `http://localhost:5173` and `http://localhost` (add the CloudFront URL when deploying). No redirect URIs are needed, and the client secret isn't used.
+3. Put the client ID in `GOOGLE_CLIENT_ID` in `.env`, and in `VITE_GOOGLE_CLIENT_ID` in `frontend/.env.local`. Leaving it empty turns Google sign-in off.
+4. Run `uv run python manage.py migrate` once to create allauth's social account tables.
