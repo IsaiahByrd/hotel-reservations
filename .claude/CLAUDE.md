@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Django 6 hotel reservation system with a DRF API. All four backend apps (`accounts`, `rooms`, `booking`, `payment`) have the full stack: serializers, services, views, URLs and tests. `frontend/` is a Vue 3 app with login, room search and booking pages. Python >= 3.12, dependencies in `pyproject.toml`.
+Django 5.2 LTS hotel reservation system with a DRF API. All four backend apps (`accounts`, `rooms`, `booking`, `payment`) have the full stack: serializers, services, views, URLs and tests. `frontend/` is a Vue 3 app with login, room search and booking pages. Python >= 3.12, dependencies in `pyproject.toml`.
 
 ## Commands
 
