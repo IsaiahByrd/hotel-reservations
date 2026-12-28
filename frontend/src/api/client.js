@@ -25,13 +25,15 @@ export class ApiError extends Error {
 /**
  * Sends one request and parses the JSON reply. Never throws for HTTP error statuses.
  * @param {string} path API path such as `/api/v1/bookings/`
- * @param {{method?: string, body?: unknown, token?: string|null}} [options]
+ * @param {{method?: string, body?: unknown, token?: string|null, sessionToken?: string|null}} [options]
+ *   `sessionToken` is allauth's token for an unfinished login
  * @returns {Promise<{response: Response, data: any}>}
  */
-export async function send(path, { method = 'GET', body, token } = {}) {
+export async function send(path, { method = 'GET', body, token, sessionToken } = {}) {
   const headers = { Accept: 'application/json' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (token) headers.Authorization = `Bearer ${token}`
+  if (sessionToken) headers['X-Session-Token'] = sessionToken
 
   let response
   try {
@@ -52,7 +54,7 @@ export async function send(path, { method = 'GET', body, token } = {}) {
 /**
  * Sends a request without logging in, throwing an {@link ApiError} if it fails.
  * @param {string} path
- * @param {{method?: string, body?: unknown}} [options]
+ * @param {{method?: string, body?: unknown, sessionToken?: string|null}} [options]
  * @returns {Promise<any>} the parsed reply
  */
 export async function publicRequest(path, options = {}) {
@@ -96,6 +98,7 @@ export function errorMessage(data, status) {
   if (status === 401) return 'Please log in to continue.'
   if (status === 403) return 'You do not have permission to do that.'
   if (status === 404) return 'That item could not be found.'
+  if (status === 429) return 'Too many attempts. Wait a moment and try again.'
   if (status >= 500) return 'Something went wrong on our side. Please try again.'
   return 'Something went wrong. Please try again.'
 }

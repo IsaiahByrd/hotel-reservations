@@ -1,3 +1,4 @@
+from allauth.account.models import EmailAddress
 from django.test import TestCase
 from django.urls import reverse
 from rest_framework import status
@@ -15,6 +16,8 @@ class JWTAuthenticationTests(TestCase):
         self.owner = User.objects.create_user(
             username="owner", email="owner@example.com", password="Tr1cky-Harbor-Lantern"
         )
+        # an unverified email would stop the login and ask for a code
+        EmailAddress.objects.create(user=self.owner, email=self.owner.email, verified=True, primary=True)
         self.detail_url = reverse("accounts:user-detail", kwargs={"user_id": self.owner.pk})
 
     def log_in(self):

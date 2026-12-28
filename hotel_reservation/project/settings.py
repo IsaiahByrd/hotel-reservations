@@ -120,6 +120,15 @@ AUTHENTICATION_BACKENDS = [
 # https://docs.allauth.org/en/latest/headless/configuration.html
 
 ACCOUNT_LOGIN_METHODS = {'username', 'email'}
+# a login with an unverified email gets no tokens until the emailed code is sent to
+# POST /_allauth/app/v1/auth/email/verify
+ACCOUNT_EMAIL_VERIFICATION = 'mandatory'
+# allauth's defaults with email made required, which mandatory verification needs
+ACCOUNT_SIGNUP_FIELDS = ['username*', 'email*', 'password1*', 'password2*']
+ACCOUNT_EMAIL_VERIFICATION_BY_CODE_ENABLED = True
+# otherwise a refused Google sign-in sends an email linking to signup and password reset
+# pages that don't exist; the register endpoint already says when an email is taken
+ACCOUNT_PREVENT_ENUMERATION = False
 HEADLESS_ONLY = True
 # 'app' clients authenticate with tokens in headers instead of cookies
 HEADLESS_CLIENTS = ('app',)
@@ -141,8 +150,8 @@ SOCIALACCOUNT_PROVIDERS = {
 }
 # puts Google sign-ups in the Guest group
 SOCIALACCOUNT_ADAPTER = 'accounts.adapters.SocialAccountAdapter'
-# a Google email that matches a password account is refused rather than linked, since
-# registration doesn't verify emails (allauth's default, kept on purpose)
+# a Google email that matches a password account is refused rather than linked
+# (allauth's default, kept on purpose; see the README)
 SOCIALACCOUNT_EMAIL_AUTHENTICATION = False
 
 
@@ -152,7 +161,7 @@ SOCIALACCOUNT_EMAIL_AUTHENTICATION = False
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
         'allauth.headless.contrib.rest_framework.authentication.JWTTokenAuthentication',
-        # keeps the browsable API login at /api-auth/ working
+        # lets staff logged in at /admin/ use the browsable API
         'rest_framework.authentication.SessionAuthentication',
     ],
     # endpoints are closed unless a view opts out (e.g. registration uses AllowAny)
@@ -201,11 +210,30 @@ STATIC_URL = 'static/'
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
 
-MAILERS = {
-    'default': {
-        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
-    },
-}
+# Amazon SES's SMTP endpoint; optional, so without it emails print to the console
+if os.environ.get('EMAIL_HOST'):
+    MAILERS = {
+        'default': {
+            'BACKEND': 'django.core.mail.backends.smtp.EmailBackend',
+            'OPTIONS': {
+                'host': os.environ['EMAIL_HOST'],
+                'port': 587,
+                'username': os.environ['EMAIL_HOST_USER'],
+                'password': os.environ['EMAIL_HOST_PASSWORD'],
+                'use_tls': True,
+                # seconds; stops an unreachable mail server from hanging logins
+                'timeout': 10,
+            },
+        },
+    }
+    # must be an address or domain verified in SES
+    DEFAULT_FROM_EMAIL = os.environ['DEFAULT_FROM_EMAIL']
+else:
+    MAILERS = {
+        'default': {
+            'BACKEND': 'django.core.mail.backends.console.EmailBackend',
+        },
+    }
 
 STRIPE_SECRET_KEY = os.environ.get("STRIPE_API_KEY", "")
 STRIPE_WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET", "")

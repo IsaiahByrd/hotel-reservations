@@ -20,6 +20,15 @@ const router = createRouter({
       meta: { loggedOutOnly: true },
     },
     {
+      path: '/verify-email',
+      name: 'verify-email',
+      component: () => import('@/views/VerifyEmailView.vue'),
+      meta: { loggedOutOnly: true },
+      // the pending login is lost on a reload; logging in again sends a new code
+      beforeEnter: (to) =>
+        useAuthStore().verificationToken ? true : { name: 'login', query: to.query },
+    },
+    {
       path: '/account',
       name: 'account',
       component: () => import('@/views/AccountView.vue'),

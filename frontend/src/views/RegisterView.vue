@@ -16,12 +16,12 @@ async function submit() {
   error.value = ''
   submitting.value = true
   try {
-    await auth.register({
+    const loggedIn = await auth.register({
       ...details,
       username: details.username.trim(),
       email: details.email.trim(),
     })
-    router.push({ name: 'home' })
+    router.push({ name: loggedIn ? 'home' : 'verify-email' })
   } catch (e) {
     error.value = e.message
   } finally {

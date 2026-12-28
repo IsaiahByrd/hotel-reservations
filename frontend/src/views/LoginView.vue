@@ -4,6 +4,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import GoogleSignInButton from '@/components/GoogleSignInButton.vue'
 import { useAuthStore } from '@/stores/auth'
+import { loginRedirect } from '@/utils/redirect'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -16,19 +17,15 @@ const submitting = ref(false)
 
 /** Goes back to the page that asked for a login, or home. */
 function goToRedirect() {
-  // only follow redirects within this site
-  const redirect = route.query.redirect
-  const isLocal =
-    typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')
-  router.push(isLocal ? redirect : { name: 'home' })
+  router.push(loginRedirect(route.query))
 }
 
 async function submit() {
   error.value = ''
   submitting.value = true
   try {
-    await auth.login(identifier.value.trim(), password.value)
-    goToRedirect()
+    if (await auth.login(identifier.value.trim(), password.value)) goToRedirect()
+    else router.push({ name: 'verify-email', query: route.query })
   } catch (e) {
     error.value = e.message
   } finally {

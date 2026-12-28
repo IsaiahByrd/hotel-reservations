@@ -21,8 +21,6 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     # allauth headless auth API: login, token refresh, logout
     path('_allauth/', include('allauth.headless.urls')),
-    # log in/out pages for the browsable API
-    path('api-auth/', include('rest_framework.urls')),
 
     path('api/v1/accounts/', include('accounts.urls')),
     path('api/v1/rooms/', include('rooms.urls')),

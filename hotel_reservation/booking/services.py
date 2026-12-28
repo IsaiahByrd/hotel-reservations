@@ -86,6 +86,7 @@ def save_in_free_room(booking: Booking, rooms) -> Booking:
             with transaction.atomic():
                 # lock the room so simultaneous bookings take turns
                 Room.objects.select_for_update().get(pk=room.pk)
+                # use .save() to create the booking and enforce the exclude_overlapping_bookings constraint
                 booking.save()
                 return booking
         except IntegrityError as exc:

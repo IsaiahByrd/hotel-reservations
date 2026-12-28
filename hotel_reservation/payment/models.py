@@ -5,6 +5,8 @@ from django.db import models
 
 
 class StripeCustomer(models.Model):
+    """ Represents a Stripe customer associated with a user. Each user can have only one Stripe customer. """
+
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     customer_id = models.CharField(max_length=255)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -20,6 +22,7 @@ class StripeCustomer(models.Model):
 
 
 class PaymentMethod(models.Model):
+    """ Represents a saved payment method for a user. Each payment method is associated with a Stripe customer. """
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     stripe_customer = models.ForeignKey(StripeCustomer, on_delete=models.CASCADE)
     stripe_payment_method_id = models.CharField(max_length=255, unique=True)
@@ -32,6 +35,7 @@ class PaymentMethod(models.Model):
 
 
 class Payment(models.Model):
+    """ Represents a payment attempt for a booking. Each payment is associated with a booking and a user. """
     class Status(models.TextChoices):
         # mostly taken from Stripe docs on payment intents
         REQUIRES_PAYMENT_METHOD = "requires_payment_method", "Requires payment method"

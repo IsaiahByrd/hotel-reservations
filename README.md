@@ -36,6 +36,7 @@ A hotel reservation platform with a Django REST Framework API, a PostgreSQL data
 | `session_token` | allauth's own endpoints and unfinished login steps | Lasts as long as the login session | `X-Session-Token` header |
 
 - Log in at `POST /_allauth/app/v1/auth/login` (username or email, plus password). The tokens are returned in `meta`.
+- If the email isn't verified yet, the login returns 401 with a `session_token` instead (see [Email verification](#email-verification)).
 - Log out at `DELETE /_allauth/app/v1/auth/session`. A 401 response means the logout succeeded.
 - Tokens are signed with RS256 using `JWT_PRIVATE_KEY`. Locally it lives in `.env`; in production it lives in AWS Secrets Manager.
 - Every `/api/` endpoint requires login unless its view opts out. Registration (`POST /api/v1/accounts/register/`) is the only one that does.
@@ -46,7 +47,7 @@ A hotel reservation platform with a Django REST Framework API, a PostgreSQL data
 
 - **Why Google:** allauth can verify Google's ID token directly using only the client ID, so no redirect back and forth is needed. GitHub has no such option in allauth, and Facebook needs Meta's app review before the public can use it.
 - **Why keep passwords:** the spec requires at least one OAuth provider, not only OAuth. Password accounts make it easy to set up manager and administrator demo accounts and sample data.
-- **Matching emails aren't linked** (`SOCIALACCOUNT_EMAIL_AUTHENTICATION = False`). Registration doesn't verify email addresses, so automatically linking would let someone register a password account with another person's address and take over their later Google sign-in. A Google sign-in whose email already has a password account is refused with a 401. Revisit this once registration verifies emails.
+- **Matching emails aren't linked** (`SOCIALACCOUNT_EMAIL_AUTHENTICATION = False`). A Google sign-in whose email already has a password account is refused with a 401. Accounts can still exist with an address nobody has verified, and linking to one of those needs care: allauth removes its password first. Logins now verify emails, so linking can be turned on as a separate change.
 - **Roles:** Google sign-ups don't go through the register endpoint, so `accounts.adapters.SocialAccountAdapter` adds them to the Guest group.
 
 **Setup**
@@ -54,3 +55,27 @@ A hotel reservation platform with a Django REST Framework API, a PostgreSQL data
 2. Create an OAuth client ID of type **Web application** with Authorized JavaScript origins `http://localhost:5173` and `http://localhost` (add the CloudFront URL when deploying). No redirect URIs are needed, and the client secret isn't used.
 3. Put the client ID in `GOOGLE_CLIENT_ID` in `.env`, and in `VITE_GOOGLE_CLIENT_ID` in `frontend/.env.local`. Leaving it empty turns Google sign-in off.
 4. Run `uv run python manage.py migrate` once to create allauth's social account tables.
+
+### Email verification
+
+**Decision:** a password account gets no tokens until its owner enters a code sent to its email address. This uses allauth's built-in verification by code (`ACCOUNT_EMAIL_VERIFICATION = 'mandatory'`).
+
+1. Register at `POST /api/v1/accounts/register/`, then log in. The login emails a code and returns 401 with a pending `verify_email` flow and `meta.session_token`.
+2. Send `{"key": "<code>"}` to `POST /_allauth/app/v1/auth/email/verify` with the header `X-Session-Token: <session_token>`. The reply holds the same tokens as a normal login.
+
+- **Why a code, not a link:** the user stays in the same tab and is logged in straight away.
+- **Limits:** a code lasts 15 minutes and allows 3 attempts. Logging in again sends a new one, at most every 10 seconds.
+- **Changing an email** through the API means the new address must be verified at the next login.
+- **Existing accounts** are asked for a code at their next login. For demo accounts with made-up addresses, add a verified email address in `/admin/` instead.
+- **Browsable API:** staff log in at `/admin/`. DRF's own login pages are left out because they would skip verification.
+
+**Sending email with Amazon SES**
+
+Without `EMAIL_HOST`, emails print in the `runserver` console, so local development needs no setup. To send real email through SES's SMTP endpoint:
+
+1. In the SES console, pick a region and verify the sender's address or domain.
+2. While the account is in the SES sandbox, also verify every recipient address. SES rejects all others.
+3. Create SMTP credentials under **SMTP settings**. They aren't the same as AWS access keys.
+4. Set `EMAIL_HOST` (e.g. `email-smtp.us-east-1.amazonaws.com`), `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` and `DEFAULT_FROM_EMAIL` in `.env`, or in AWS Secrets Manager in production.
+
+SMTP works with Django's own email backend. The SES API could use the server's IAM role instead of a stored password, but needs `boto3` and `django-ses`; switching later only changes settings.

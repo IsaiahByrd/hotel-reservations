@@ -3,6 +3,7 @@ from unittest.mock import patch
 from allauth.socialaccount.models import SocialAccount
 from allauth.socialaccount.providers.oauth2.client import OAuth2Error
 from django.contrib.auth.models import Group
+from django.core import mail
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
@@ -71,6 +72,7 @@ class GoogleLoginTests(TestCase):
         self.assertNotIn("access_token", response.json().get("meta", {}))
         self.assertEqual(User.objects.filter(email="ana@example.com").count(), 1)
         self.assertFalse(SocialAccount.objects.filter(user=existing).exists())
+        self.assertEqual(mail.outbox, [])
 
     @patch(VERIFY, side_effect=OAuth2Error("bad signature"))
     def test_token_google_rejects_returns_400(self, _verify):

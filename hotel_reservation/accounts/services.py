@@ -1,3 +1,4 @@
+from allauth.account.models import EmailAddress
 from django.contrib.auth.models import Group
 from django.core.exceptions import ImproperlyConfigured
 from django.db import IntegrityError, transaction
@@ -69,7 +70,12 @@ def update_user_with_profile_and_preferences(user, user_data=None, profile_data=
                 # copy so the caller's dict keeps its password hash-key
                 remaining_user_data = dict(user_data)
                 new_password = remaining_user_data.pop("password", None)
+                previous_email = user.email
                 _apply_fields(user, remaining_user_data)
+                # allauth accepts any verified address at login, so drop the old one;
+                # the next login then asks for a code sent to the new address
+                if user.email.lower() != previous_email.lower():
+                    EmailAddress.objects.filter(user=user).delete()
                 # set_password hashes it
                 if new_password is not None:
                     user.set_password(new_password)

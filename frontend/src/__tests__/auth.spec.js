@@ -46,6 +46,53 @@ describe('auth store', () => {
     expect(localStorage.getItem('refreshToken')).toBe('refresh-1')
   })
 
+  const codeNeeded = () =>
+    reply(401, {
+      status: 401,
+      data: { flows: [{ id: 'login' }, { id: 'verify_email', is_pending: true }] },
+      meta: { is_authenticated: false, session_token: 'session-1' },
+    })
+
+  it('finishes an unverified login with the emailed code', async () => {
+    fetchMock.mockResolvedValueOnce(codeNeeded()).mockResolvedValueOnce(
+      reply(200, {
+        status: 200,
+        data: { user: { id: 7, username: 'guest' } },
+        meta: { access_token: 'access-1', refresh_token: 'refresh-1' },
+      }),
+    )
+
+    expect(await auth.login('guest', 'secret')).toBe(false)
+    expect(auth.isLoggedIn).toBe(false)
+    await auth.verifyEmail('ABC-123')
+
+    const [url, options] = fetchMock.mock.calls[1]
+    expect(url).toBe('/_allauth/app/v1/auth/email/verify')
+    expect(options.headers['X-Session-Token']).toBe('session-1')
+    expect(JSON.parse(options.body)).toEqual({ key: 'ABC-123' })
+    expect(auth.user.username).toBe('guest')
+    expect(auth.verificationToken).toBeNull()
+  })
+
+  it('says to log in again when the code no longer works', async () => {
+    fetchMock.mockResolvedValueOnce(codeNeeded()).mockResolvedValueOnce(reply(409, { status: 409 }))
+    await auth.login('guest', 'secret')
+
+    await expect(auth.verifyEmail('ABC-123')).rejects.toThrow(
+      'This code no longer works. Log in again to get a new one.',
+    )
+  })
+
+  it('says the account exists when the login after registering fails', async () => {
+    fetchMock
+      .mockResolvedValueOnce(reply(201, { id: 7 }))
+      .mockResolvedValueOnce(new Response('error', { status: 500 }))
+
+    await expect(auth.register({ username: 'guest', password: 'secret' })).rejects.toThrow(
+      'Your account was created',
+    )
+  })
+
   it('logs in with a Google ID token', async () => {
     vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'client-1')
     fetchMock.mockResolvedValueOnce(
@@ -129,6 +176,12 @@ describe('route guard', () => {
     await router.push('/account')
     expect(router.currentRoute.value.name).toBe('login')
     expect(router.currentRoute.value.query.redirect).toBe('/account')
+  })
+
+  it('sends users without a pending login from the code page to login', async () => {
+    await router.push('/verify-email?redirect=/search')
+    expect(router.currentRoute.value.name).toBe('login')
+    expect(router.currentRoute.value.query.redirect).toBe('/search')
   })
 
   it('keeps logged-in users off the login page', async () => {

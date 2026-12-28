@@ -21,6 +21,8 @@ export const useAuthStore = defineStore('auth', () => {
   const refreshToken = ref(localStorage.getItem(REFRESH_TOKEN_KEY))
   /** allauth's user: `{id, username, email, display}` */
   const user = ref(null)
+  /** allauth's token for a login waiting for its emailed code; only in memory */
+  const verificationToken = ref(null)
   const isLoggedIn = computed(() => user.value !== null)
 
   // shared so simultaneous expired requests trigger one refresh (each refresh token works once)
@@ -35,29 +37,76 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  /** Stores the tokens and user from a completed login. */
+  function finishLogin(reply) {
+    setTokens(reply.meta.access_token, reply.meta.refresh_token)
+    user.value = reply.data.user
+    verificationToken.value = null
+  }
+
   /** Forgets the user and their tokens, and drops any data fetched for them. */
   function clear() {
     accessToken.value = null
     refreshToken.value = null
     user.value = null
+    verificationToken.value = null
     localStorage.removeItem(REFRESH_TOKEN_KEY)
     queryClient.clear()
   }
 
   /**
-   * Logs in with a username or email address.
+   * Logs in with a username or email address. If the email isn't verified yet, allauth
+   * sends a code to it and the login waits for {@link verifyEmail}.
    * @param {string} identifier username or email
    * @param {string} password
+   * @returns {Promise<boolean>} false if the emailed code is needed to finish
    * @throws {ApiError} with allauth's message, e.g. wrong password
    */
   async function login(identifier, password) {
     const field = identifier.includes('@') ? 'email' : 'username'
-    const reply = await publicRequest(`${AUTH_URL}/auth/login`, {
-      method: 'POST',
-      body: { [field]: identifier, password },
-    })
-    setTokens(reply.meta.access_token, reply.meta.refresh_token)
-    user.value = reply.data.user
+    try {
+      const reply = await publicRequest(`${AUTH_URL}/auth/login`, {
+        method: 'POST',
+        body: { [field]: identifier, password },
+      })
+      finishLogin(reply)
+      return true
+    } catch (error) {
+      const needsCode =
+        error instanceof ApiError &&
+        error.status === 401 &&
+        error.data?.data?.flows?.some((flow) => flow.id === 'verify_email' && flow.is_pending)
+      if (!needsCode) throw error
+      verificationToken.value = error.data.meta.session_token
+      return false
+    }
+  }
+
+  /**
+   * Finishes a login by proving the email address with the code sent to it.
+   * @param {string} code
+   * @throws {ApiError} when the code is wrong or no longer works
+   */
+  async function verifyEmail(code) {
+    let reply
+    try {
+      reply = await publicRequest(`${AUTH_URL}/auth/email/verify`, {
+        method: 'POST',
+        body: { key: code },
+        sessionToken: verificationToken.value,
+      })
+    } catch (error) {
+      // expired, or too many wrong codes
+      if (error instanceof ApiError && [409, 410].includes(error.status)) {
+        throw new ApiError(
+          'This code no longer works. Log in again to get a new one.',
+          error.status,
+          error.data,
+        )
+      }
+      throw error
+    }
+    finishLogin(reply)
   }
 
   /**
@@ -88,18 +137,28 @@ export const useAuthStore = defineStore('auth', () => {
       }
       throw error
     }
-    setTokens(reply.meta.access_token, reply.meta.refresh_token)
-    user.value = reply.data.user
+    finishLogin(reply)
   }
 
   /**
    * Creates an account, then logs in with it.
    * @param {{username: string, email: string, first_name: string, last_name: string, password: string}} details
+   * @returns {Promise<boolean>} false if the emailed code is needed to finish
    * @throws {ApiError} with the backend's validation messages
    */
   async function register(details) {
     await publicRequest('/api/v1/accounts/register/', { method: 'POST', body: details })
-    await login(details.username, details.password)
+    try {
+      return await login(details.username, details.password)
+    } catch (error) {
+      // e.g. the email couldn't be sent; registering again would only say the username is taken
+      if (!(error instanceof ApiError)) throw error
+      throw new ApiError(
+        'Your account was created, but we could not log you in. Try logging in.',
+        error.status,
+        error.data,
+      )
+    }
   }
 
   /**
@@ -164,9 +223,11 @@ export const useAuthStore = defineStore('auth', () => {
     accessToken,
     refreshToken,
     user,
+    verificationToken,
     isLoggedIn,
     clear,
     login,
+    verifyEmail,
     loginWithGoogle,
     register,
     refresh,
