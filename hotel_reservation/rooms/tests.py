@@ -148,6 +148,18 @@ class RoomsApiTests(APITestCase):
         )
         self.assertEqual(response.status_code, 403)
 
+    def test_manager_in_guest_group_still_sees_unavailable_rooms(self):
+        # promoted users usually keep the Guest group they got at registration
+        self.manager.groups.add(Group.objects.get(name="Guest"))
+
+        response = self.client.get("/api/v1/rooms/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([room["room_number"] for room in response.data], ["101", "201"])
+
+        response = self.client.get(f"/api/v1/rooms/{self.occupied_room.id}/")
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.data["available"])
+
     def test_not_found_responses_use_consistent_json(self):
         response = self.client.get("/api/v1/rooms/9999/")
         self.assertEqual(response.status_code, 404)

@@ -1,10 +1,11 @@
 <script setup>
-import { RouterLink, RouterView, useRouter } from 'vue-router'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
 const router = useRouter()
+const route = useRoute()
 
 async function logout() {
   await auth.logout()
@@ -28,6 +29,14 @@ async function logout() {
           active-class="btn-active"
         >
           My Bookings
+        </RouterLink>
+        <RouterLink
+          v-if="auth.isManager"
+          :to="{ name: 'manage' }"
+          class="btn btn-ghost btn-sm"
+          :class="{ 'btn-active': route.path.startsWith('/manage') }"
+        >
+          Manage
         </RouterLink>
         <RouterLink
           :to="{ name: 'account' }"

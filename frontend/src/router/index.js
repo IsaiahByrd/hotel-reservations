@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
-import { useAuthStore } from '@/stores/auth'
+import { ROLES, useAuthStore } from '@/stores/auth'
 import HomeView from '@/views/HomeView.vue'
 
 const router = createRouter({
@@ -57,6 +57,37 @@ const router = createRouter({
       component: () => import('@/views/ChangeBookingView.vue'),
       props: true,
       meta: { requiresAuth: true },
+    },
+    {
+      path: '/manage',
+      component: () => import('@/views/manage/ManageLayout.vue'),
+      // children inherit this meta
+      meta: { requiresAuth: true, roles: [ROLES.MANAGER, ROLES.ADMINISTRATOR] },
+      children: [
+        { path: '', name: 'manage', redirect: { name: 'manage-room-types' } },
+        {
+          path: 'room-types',
+          name: 'manage-room-types',
+          component: () => import('@/views/manage/RoomTypesView.vue'),
+        },
+        {
+          path: 'room-types/:id(\\d+)',
+          name: 'manage-room-type',
+          component: () => import('@/views/manage/RoomTypeView.vue'),
+          props: true,
+          meta: { tab: 'manage-room-types' },
+        },
+        {
+          path: 'rooms',
+          name: 'manage-rooms',
+          component: () => import('@/views/manage/RoomsView.vue'),
+        },
+        {
+          path: 'amenities',
+          name: 'manage-amenities',
+          component: () => import('@/views/manage/AmenitiesView.vue'),
+        },
+      ],
     },
   ],
 })
