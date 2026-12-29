@@ -3,7 +3,10 @@ import { RouterView } from 'vue-router'
 
 import PageTabs from '@/components/PageTabs.vue'
 
-const tabs = [{ name: 'dashboard-bookings', label: 'Bookings' }]
+const tabs = [
+  { name: 'dashboard-bookings', label: 'Bookings' },
+  { name: 'dashboard-transactions', label: 'Transactions' },
+]
 </script>
 
 <template>

@@ -1,15 +1,13 @@
 <script setup>
-import { computed, reactive, watch } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { computed } from 'vue'
+import { RouterLink } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
 
 import { BOOKING_FILTERS, searchBookings } from '@/api/bookings'
 import BookingStatusBadge from '@/components/BookingStatusBadge.vue'
+import { useUrlFilters } from '@/composables/useUrlFilters'
 import { BOOKING_STATUSES } from '@/utils/bookingStatus'
 import { formatDate, formatPrice } from '@/utils/roomSearch'
-
-const route = useRoute()
-const router = useRouter()
 
 const SORTS = [
   { value: '', label: 'Check-in, latest first' },
@@ -20,20 +18,7 @@ const SORTS = [
   { value: 'total_price', label: 'Total, lowest first' },
 ]
 
-// the filters live in the URL so a filtered view can be bookmarked or shared
-const applied = computed(() =>
-  Object.fromEntries(BOOKING_FILTERS.map((name) => [name, String(route.query[name] ?? '')])),
-)
-const form = reactive({ ...applied.value })
-// the back button changes the URL, so refill the form from it
-watch(applied, (filters) => Object.assign(form, filters))
-
-function apply() {
-  router.push({ query: Object.fromEntries(Object.entries(form).filter(([, value]) => value)) })
-}
-function clear() {
-  router.push({ query: {} })
-}
+const { applied, form, apply, clear } = useUrlFilters(BOOKING_FILTERS)
 
 const {
   data: bookings,

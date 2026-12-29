@@ -69,6 +69,18 @@ export function formatDate(isoDate) {
   return longDate.format(Date.parse(isoDate))
 }
 
+const dateTime = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' })
+
+/**
+ * Formats an API timestamp such as "2026-12-29T15:45:00Z" in the user's time zone, as
+ * "Dec 29, 2026, 3:45 PM".
+ * @param {string} isoDateTime
+ * @returns {string}
+ */
+export function formatDateTime(isoDateTime) {
+  return dateTime.format(new Date(isoDateTime))
+}
+
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 
 /**

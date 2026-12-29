@@ -33,9 +33,30 @@ function booking(fields) {
   }
 }
 
+function transaction(fields) {
+  return {
+    created_at: '2026-12-28T15:30:00Z',
+    booking: 42,
+    guest_username: 'ada',
+    guest_name: 'Ada Lovelace',
+    amount: '300.00',
+    currency: 'USD',
+    status: 'succeeded',
+    refunded: '0.00',
+    card_brand: 'visa',
+    last_four: '4242',
+    receipt_url: 'https://pay.stripe.com/receipts/1',
+    stripe_payment_intent_id: 'pi_1',
+    ...fields,
+  }
+}
+
 describe('administrator dashboard', () => {
   let fetchMock
   let bookings
+  let transactions
+  // what the CSV export replies; a test can make it fail
+  let exportReply
   let mounted
 
   beforeEach(() => {
@@ -49,7 +70,25 @@ describe('administrator dashboard', () => {
       booking({ id: 42 }),
       booking({ id: 43, guest: 8, guest_username: 'bob', guest_name: '', room_number: '201' }),
     ]
+    transactions = [
+      transaction({ id: 2, refunded: '300.00' }),
+      transaction({
+        id: 1,
+        created_at: '2026-12-20T15:30:00Z',
+        status: 'failed',
+        card_brand: null,
+        last_four: null,
+        receipt_url: null,
+      }),
+    ]
+    exportReply = () =>
+      new Response('id,status\n2,succeeded\n', {
+        status: 200,
+        headers: { 'Content-Type': 'text/csv' },
+      })
     fetchMock = vi.fn(async (url) => {
+      if (url.startsWith('/api/v1/payments/transactions/export/?')) return exportReply()
+      if (url.startsWith('/api/v1/payments/transactions/?')) return reply(200, transactions)
       if (url.startsWith('/api/v1/bookings/?')) return reply(200, bookings)
       if (url === '/api/v1/bookings/42/') return reply(200, bookings[0])
       if (url === '/api/v1/rooms/types/3/') return reply(200, { id: 3, name: 'Deluxe' })
@@ -175,5 +214,90 @@ describe('administrator dashboard', () => {
     expect(text).toContain('Deluxe · Room 101')
     expect(wrapper.find('a[href="/dashboard/bookings"]').text()).toBe('All Bookings')
     expect(wrapper.find('a[href="/bookings"]').exists()).toBe(false)
+  })
+
+  describe('transactions', () => {
+    const transactionRequests = () =>
+      fetchMock.mock.calls
+        .map(([url]) => url)
+        .filter((url) => url.startsWith('/api/v1/payments/transactions/'))
+
+    it('lists payments with totals, cards and receipts', async () => {
+      const wrapper = await mountAt('/dashboard/transactions')
+      const text = wrapper.text().replace(/\s+/g, ' ')
+
+      expect(transactionRequests()).toEqual(['/api/v1/payments/transactions/?'])
+      const stats = wrapper
+        .findAll('.stat')
+        .map((stat) => [stat.find('.stat-title').text(), stat.find('.stat-value').text()])
+      expect(stats).toEqual([
+        ['Collected', '$300.00'],
+        ['Refunded', '$300.00'],
+        ['Net', '$0.00'],
+      ])
+      expect(text).toContain('2 payments')
+      const rows = wrapper.findAll('tbody tr')
+      expect(rows[0].text()).toContain('Succeeded')
+      expect(rows[0].text()).toContain('visa •••• 4242')
+      expect(rows[0].find('a[href="/bookings/42"]').text()).toBe('#42')
+      expect(rows[0].find('a[target="_blank"]').attributes('href')).toBe(
+        'https://pay.stripe.com/receipts/1',
+      )
+      expect(rows[1].text()).toContain('Failed')
+      expect(rows[1].find('a[target="_blank"]').exists()).toBe(false)
+    })
+
+    it('filters by status and date through the URL', async () => {
+      const wrapper = await mountAt('/dashboard/transactions')
+
+      await wrapper.find('select').setValue('failed')
+      await wrapper.find('input[type="date"]').setValue('2026-12-01')
+      await wrapper.find('form').trigger('submit')
+      await settle()
+
+      expect(router.currentRoute.value.query).toEqual({ status: 'failed', date_from: '2026-12-01' })
+      expect(transactionRequests().at(-1)).toBe(
+        '/api/v1/payments/transactions/?status=failed&date_from=2026-12-01',
+      )
+    })
+
+    it('exports the filtered payments as a CSV file', async () => {
+      URL.createObjectURL = vi.fn(() => 'blob:transactions')
+      URL.revokeObjectURL = vi.fn()
+      let saved
+      const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
+        saved = { href: this.href, download: this.download }
+      })
+      const wrapper = await mountAt('/dashboard/transactions?status=succeeded')
+
+      await wrapper
+        .findAll('button')
+        .find((button) => button.text() === 'Export CSV')
+        .trigger('click')
+      await settle()
+
+      const [url, options] = fetchMock.mock.calls.at(-1)
+      expect(url).toBe('/api/v1/payments/transactions/export/?status=succeeded')
+      expect(options.headers.Authorization).toBe('Bearer access-1')
+      expect(URL.createObjectURL.mock.calls[0][0]).toBeInstanceOf(Blob)
+      expect(saved).toEqual({ href: 'blob:transactions', download: 'transactions.csv' })
+      click.mockRestore()
+    })
+
+    it('explains when the export fails', async () => {
+      exportReply = () =>
+        reply(403, { detail: 'You do not have permission to perform this action.' })
+      const wrapper = await mountAt('/dashboard/transactions')
+
+      await wrapper
+        .findAll('button')
+        .find((button) => button.text() === 'Export CSV')
+        .trigger('click')
+      await settle()
+
+      expect(wrapper.find('[role="alert"]').text()).toBe(
+        'You do not have permission to perform this action.',
+      )
+    })
   })
 })

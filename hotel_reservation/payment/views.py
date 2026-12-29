@@ -1,4 +1,7 @@
+import csv
+
 import stripe
+from accounts.permissions import IsAdministrator
 from booking.models import Booking
 from django.conf import settings
 from django.http import HttpResponse, JsonResponse
@@ -12,7 +15,12 @@ from rest_framework.status import HTTP_201_CREATED, HTTP_204_NO_CONTENT
 
 from . import services
 from .models import PaymentMethod
-from .serializers import CreatePaymentIntentSerializer, PaymentMethodSerializer
+from .serializers import (
+    CreatePaymentIntentSerializer,
+    PaymentMethodSerializer,
+    TransactionFilterSerializer,
+    TransactionSerializer,
+)
 
 
 class PaymentServiceUnavailable(APIException):
@@ -137,3 +145,41 @@ def stripe_webhook(request):
         services.process_refund(event["data"]["object"])
 
     return JsonResponse({"received": True})
+
+
+def _transactions(request):
+    """ The payments matching the request's filters. """
+    filters = TransactionFilterSerializer(data=request.query_params)
+    filters.is_valid(raise_exception=True)
+    return services.list_transactions(**filters.validated_data)
+
+
+@api_view(["GET"])
+@permission_classes([IsAdministrator])
+def list_transactions(request):
+    """ Transaction history for administrators: every payment, newest first, filterable by status and date. """
+
+    return Response(TransactionSerializer(_transactions(request), many=True).data)
+
+
+def _csv_safe(value):
+    """ Stop spreadsheet apps running guest-typed text such as "=HYPERLINK(...)" as a formula. """
+
+    if isinstance(value, str) and value.startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
+
+
+@api_view(["GET"])
+@permission_classes([IsAdministrator])
+def export_transactions(request):
+    """ The same transaction history as a CSV file, with the same filters. """
+
+    response = HttpResponse(content_type="text/csv")
+    response["Content-Disposition"] = 'attachment; filename="transactions.csv"'
+    fields = TransactionSerializer.Meta.fields
+    writer = csv.writer(response)
+    writer.writerow(fields)
+    for row in TransactionSerializer(_transactions(request), many=True).data:
+        writer.writerow([_csv_safe(row[field]) for field in fields])
+    return response
