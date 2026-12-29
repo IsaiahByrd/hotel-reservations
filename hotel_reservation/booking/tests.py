@@ -8,6 +8,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.db import IntegrityError, connection, transaction
 from django.test import TestCase, TransactionTestCase
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 from rest_framework.test import APIClient, APITestCase
@@ -466,6 +467,26 @@ class BookingApiTests(APITestCase):
         response = self.client.get("/api/v1/bookings/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.data), 2)
+
+    def test_list_includes_guest_and_room_names_in_one_query(self):
+        self.guest.first_name, self.guest.last_name = "Ada", "Lovelace"
+        self.guest.save()
+        self.create_as(self.guest)
+        Room.objects.create(room_type=self.room_type, room_number="102", available=True)
+        self.create_as(self.other_guest)
+        self.client.force_authenticate(self.admin)
+
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get("/api/v1/bookings/", {"sort": "created_at"})
+        # the names are joined into the bookings query, not fetched once per booking
+        self.assertEqual(sum("booking_booking" in query["sql"] for query in queries), 1)
+
+        first = response.data[0]
+        self.assertEqual(
+            (first["guest_username"], first["guest_name"], first["room_number"], first["room_type_name"]),
+            ("guest", "Ada Lovelace", "101", "Double"),
+        )
+        self.assertEqual(response.data[1]["guest_name"], "")
 
     def test_list_filters_by_upcoming_or_past(self):
         booking_id = self.create_as(self.guest)

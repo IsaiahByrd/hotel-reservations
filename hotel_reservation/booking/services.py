@@ -171,7 +171,8 @@ def filter_bookings(bookings, search=None, room_number=None, status=None, date_f
 
 def list_bookings(guest=None, when=None, sort=None, **filters):
     """ Bookings by check-in date unless sorted, optionally for one guest and filtered. """
-    bookings = Booking.objects.order_by("-check_in", "-id")
+    # the serializer shows guest, room and room type names
+    bookings = Booking.objects.select_related("guest", "room", "room_type").order_by("-check_in", "-id")
     if guest is not None:
         bookings = bookings.filter(guest=guest)
 

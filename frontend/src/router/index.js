@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
-import { useAuthStore } from '@/stores/auth'
+import { ROLES, useAuthStore } from '@/stores/auth'
 import HomeView from '@/views/HomeView.vue'
 
 const router = createRouter({
@@ -58,6 +58,50 @@ const router = createRouter({
       props: true,
       meta: { requiresAuth: true },
     },
+    {
+      path: '/manage',
+      component: () => import('@/views/manage/ManageLayout.vue'),
+      // children inherit this meta
+      meta: { requiresAuth: true, roles: [ROLES.MANAGER, ROLES.ADMINISTRATOR] },
+      children: [
+        { path: '', name: 'manage', redirect: { name: 'manage-room-types' } },
+        {
+          path: 'room-types',
+          name: 'manage-room-types',
+          component: () => import('@/views/manage/RoomTypesView.vue'),
+        },
+        {
+          path: 'room-types/:id(\\d+)',
+          name: 'manage-room-type',
+          component: () => import('@/views/manage/RoomTypeView.vue'),
+          props: true,
+          meta: { tab: 'manage-room-types' },
+        },
+        {
+          path: 'rooms',
+          name: 'manage-rooms',
+          component: () => import('@/views/manage/RoomsView.vue'),
+        },
+        {
+          path: 'amenities',
+          name: 'manage-amenities',
+          component: () => import('@/views/manage/AmenitiesView.vue'),
+        },
+      ],
+    },
+    {
+      path: '/dashboard',
+      component: () => import('@/views/dashboard/DashboardLayout.vue'),
+      meta: { requiresAuth: true, roles: [ROLES.ADMINISTRATOR] },
+      children: [
+        { path: '', name: 'dashboard', redirect: { name: 'dashboard-bookings' } },
+        {
+          path: 'bookings',
+          name: 'dashboard-bookings',
+          component: () => import('@/views/dashboard/BookingsView.vue'),
+        },
+      ],
+    },
   ],
 })
 
@@ -70,6 +114,10 @@ router.beforeEach(async (to) => {
     return { name: 'login', query: { redirect: to.fullPath } }
   }
   if (to.meta.loggedOutOnly && auth.isLoggedIn) {
+    return { name: 'home' }
+  }
+  // staff pages list the roles that may open them, e.g. meta: { roles: ['Manager'] }
+  if (to.meta.roles && !auth.hasRole(to.meta.roles)) {
     return { name: 'home' }
   }
 })

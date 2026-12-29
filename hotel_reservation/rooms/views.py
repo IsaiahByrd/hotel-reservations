@@ -1,5 +1,6 @@
-from accounts.permissions import IsGuest
+from accounts.permissions import IsAdministrator, IsManager
 from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
 from rest_framework.status import HTTP_200_OK, HTTP_201_CREATED, HTTP_204_NO_CONTENT
 
@@ -11,6 +12,14 @@ def _request_context(request):
     return {"request": request}
 
 
+def _is_staff(request):
+    """ Managers and administrators see every room, even if they're also in the Guest group. """
+    return any(
+        permission().has_permission(request, None)
+        for permission in (IsManager, IsAdministrator, IsAdminUser)
+    )
+
+
 @api_view(["GET", "POST"])
 @permission_classes([CanManageRooms])
 def list_or_create_rooms(request):
@@ -18,7 +27,7 @@ def list_or_create_rooms(request):
 
     context = _request_context(request)
     if request.method == "GET":
-        is_guest = IsGuest().has_permission(request=request, view=None)
+        is_guest = not _is_staff(request)
 
         if is_guest:
             rooms = services.list_rooms(context=context)
@@ -43,7 +52,7 @@ def manage_room_details(request, pk: int):
 
     context = _request_context(request)
     if request.method == "GET":
-        is_guest = IsGuest().has_permission(request=request, view=None)
+        is_guest = not _is_staff(request)
         room = services.get_room(pk, guest=is_guest, context=context)
         return Response(room, status=HTTP_200_OK)
     elif request.method == "DELETE":

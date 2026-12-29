@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
 import router from '@/router'
@@ -9,6 +9,11 @@ function reply(status, body) {
     status,
     headers: { 'Content-Type': 'application/json' },
   })
+}
+
+/** GET /api/v1/accounts/users/<id>/ for a user in the given groups */
+function account(groups) {
+  return { user: { id: 7, username: 'guest', groups }, profile: null, preferences: null }
 }
 
 describe('auth store', () => {
@@ -28,13 +33,15 @@ describe('auth store', () => {
   })
 
   it('logs in by email when the name contains @, and saves the refresh token', async () => {
-    fetchMock.mockResolvedValueOnce(
-      reply(200, {
-        status: 200,
-        data: { user: { id: 7, username: 'guest' } },
-        meta: { access_token: 'access-1', refresh_token: 'refresh-1' },
-      }),
-    )
+    fetchMock
+      .mockResolvedValueOnce(
+        reply(200, {
+          status: 200,
+          data: { user: { id: 7, username: 'guest' } },
+          meta: { access_token: 'access-1', refresh_token: 'refresh-1' },
+        }),
+      )
+      .mockResolvedValueOnce(reply(200, account(['Guest'])))
 
     await auth.login('guest@example.com', 'secret')
 
@@ -44,6 +51,50 @@ describe('auth store', () => {
     })
     expect(auth.user.username).toBe('guest')
     expect(localStorage.getItem('refreshToken')).toBe('refresh-1')
+  })
+
+  it("loads the user's roles after logging in", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        reply(200, {
+          status: 200,
+          data: { user: { id: 7, username: 'staff' } },
+          meta: { access_token: 'access-1', refresh_token: 'refresh-1' },
+        }),
+      )
+      .mockResolvedValueOnce(reply(200, account(['Manager'])))
+
+    await auth.login('staff', 'secret')
+
+    const [url, options] = fetchMock.mock.calls[1]
+    expect(url).toBe('/api/v1/accounts/users/7/')
+    expect(options.headers.Authorization).toBe('Bearer access-1')
+    expect(auth.roles).toEqual(['Manager'])
+    expect(auth.isManager).toBe(true)
+    expect(auth.isAdmin).toBe(false)
+  })
+
+  it('counts administrators as managers', async () => {
+    auth.roles = ['Administrator']
+    expect(auth.isManager).toBe(true)
+    expect(auth.isAdmin).toBe(true)
+  })
+
+  it('stays logged in with no roles if they cannot be loaded', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        reply(200, {
+          status: 200,
+          data: { user: { id: 7, username: 'guest' } },
+          meta: { access_token: 'access-1', refresh_token: 'refresh-1' },
+        }),
+      )
+      .mockResolvedValueOnce(reply(500, null))
+
+    await auth.login('guest', 'secret')
+
+    expect(auth.isLoggedIn).toBe(true)
+    expect(auth.roles).toEqual([])
   })
 
   it('logs in with a Google ID token', async () => {
@@ -92,16 +143,19 @@ describe('auth store', () => {
       .mockResolvedValueOnce(
         reply(200, { status: 200, data: { user: { id: 7, username: 'guest' } } }),
       )
+      .mockResolvedValueOnce(reply(200, account(['Administrator'])))
 
     await auth.restore()
 
     expect(fetchMock.mock.calls[1][1].headers.Authorization).toBe('Bearer access-2')
     expect(auth.user.username).toBe('guest')
+    expect(auth.isAdmin).toBe(true)
   })
 
   it('ends the server session on logout and forgets the user', async () => {
     auth.refreshToken = 'refresh-1'
     auth.user = { id: 7, username: 'guest' }
+    auth.roles = ['Manager']
     fetchMock
       .mockResolvedValueOnce(
         reply(200, { status: 200, data: { access_token: 'access-2', refresh_token: 'refresh-2' } }),
@@ -115,6 +169,7 @@ describe('auth store', () => {
     expect(options.method).toBe('DELETE')
     expect(options.headers.Authorization).toBe('Bearer access-2')
     expect(auth.isLoggedIn).toBe(false)
+    expect(auth.roles).toEqual([])
     expect(localStorage.getItem('refreshToken')).toBeNull()
   })
 })
@@ -135,5 +190,33 @@ describe('route guard', () => {
     useAuthStore().user = { id: 7, username: 'guest' }
     await router.push('/login')
     expect(router.currentRoute.value.name).toBe('home')
+  })
+
+  describe('staff pages', () => {
+    beforeAll(() => {
+      router.addRoute({
+        path: '/test-staff-page',
+        name: 'test-staff-page',
+        component: { template: '<p>staff</p>' },
+        meta: { requiresAuth: true, roles: ['Manager', 'Administrator'] },
+      })
+    })
+    afterAll(() => router.removeRoute('test-staff-page'))
+
+    it('sends users without the role home', async () => {
+      const auth = useAuthStore()
+      auth.user = { id: 7, username: 'guest' }
+      auth.roles = ['Guest']
+      await router.push('/test-staff-page')
+      expect(router.currentRoute.value.name).toBe('home')
+    })
+
+    it('lets users with the role in', async () => {
+      const auth = useAuthStore()
+      auth.user = { id: 8, username: 'staff' }
+      auth.roles = ['Administrator']
+      await router.push('/test-staff-page')
+      expect(router.currentRoute.value.name).toBe('test-staff-page')
+    })
   })
 })
