@@ -69,6 +69,18 @@ export function formatDate(isoDate) {
   return longDate.format(Date.parse(isoDate))
 }
 
+/**
+ * Moves a date by a number of days.
+ * @param {string} isoDate YYYY-MM-DD
+ * @param {number} days negative to go back
+ * @returns {string} YYYY-MM-DD
+ */
+export function addDays(isoDate, days) {
+  const date = new Date(Date.parse(isoDate))
+  date.setUTCDate(date.getUTCDate() + days)
+  return date.toISOString().slice(0, 10)
+}
+
 const dateTime = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' })
 
 /**

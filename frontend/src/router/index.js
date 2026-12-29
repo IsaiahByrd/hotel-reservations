@@ -105,6 +105,11 @@ const router = createRouter({
           name: 'dashboard-transactions',
           component: () => import('@/views/dashboard/TransactionsView.vue'),
         },
+        {
+          path: 'reports',
+          name: 'dashboard-reports',
+          component: () => import('@/views/dashboard/ReportsView.vue'),
+        },
       ],
     },
   ],

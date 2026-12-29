@@ -7,6 +7,7 @@ import { RouterView } from 'vue-router'
 import App from '@/App.vue'
 import router from '@/router'
 import { useAuthStore } from '@/stores/auth'
+import { addDays, todayISO } from '@/utils/roomSearch'
 
 function reply(status, body) {
   return new Response(JSON.stringify(body), {
@@ -33,6 +34,18 @@ function booking(fields) {
   }
 }
 
+function reportRow(start, end, fields) {
+  return {
+    period_start: start,
+    period_end: end,
+    nights_booked: 0,
+    nights_available: 2,
+    occupancy: 0,
+    revenue: '0.00',
+    ...fields,
+  }
+}
+
 function transaction(fields) {
   return {
     created_at: '2026-12-28T15:30:00Z',
@@ -55,6 +68,7 @@ describe('administrator dashboard', () => {
   let fetchMock
   let bookings
   let transactions
+  let report
   // what the CSV export replies; a test can make it fail
   let exportReply
   let mounted
@@ -81,6 +95,19 @@ describe('administrator dashboard', () => {
         receipt_url: null,
       }),
     ]
+    report = {
+      rows: [
+        reportRow('2026-03-01', '2026-03-01'),
+        reportRow('2026-03-02', '2026-03-08', {
+          nights_booked: 5,
+          nights_available: 14,
+          occupancy: 35.7,
+          revenue: '450.00',
+        }),
+        reportRow('2026-03-09', '2026-03-10', { nights_available: 4, revenue: '-50.00' }),
+      ],
+      totals: { nights_booked: 5, nights_available: 20, occupancy: 25, revenue: '400.00' },
+    }
     exportReply = () =>
       new Response('id,status\n2,succeeded\n', {
         status: 200,
@@ -88,6 +115,8 @@ describe('administrator dashboard', () => {
       })
     fetchMock = vi.fn(async (url) => {
       if (url.startsWith('/api/v1/payments/transactions/export/?')) return exportReply()
+      if (url.startsWith('/api/v1/reports/export/?')) return exportReply()
+      if (url.startsWith('/api/v1/reports/?')) return reply(200, report)
       if (url.startsWith('/api/v1/payments/transactions/?')) return reply(200, transactions)
       if (url.startsWith('/api/v1/bookings/?')) return reply(200, bookings)
       if (url === '/api/v1/bookings/42/') return reply(200, bookings[0])
@@ -298,6 +327,125 @@ describe('administrator dashboard', () => {
       expect(wrapper.find('[role="alert"]').text()).toBe(
         'You do not have permission to perform this action.',
       )
+    })
+  })
+
+  describe('reports', () => {
+    const MARCH = '/dashboard/reports?start=2026-03-01&end=2026-03-10&period=week'
+    const reportRequests = () =>
+      fetchMock.mock.calls.map(([url]) => url).filter((url) => url.startsWith('/api/v1/reports/'))
+    // date ranges are formatted with thin spaces around the dash
+    const plain = (text) => text.replace(/\s+/g, ' ')
+
+    it('shows occupancy and revenue as totals, charts and a table', async () => {
+      const wrapper = await mountAt(MARCH)
+
+      expect(reportRequests()).toEqual([
+        '/api/v1/reports/?start=2026-03-01&end=2026-03-10&period=week',
+      ])
+      const stats = wrapper
+        .findAll('.stat')
+        .map((stat) => [stat.find('.stat-title').text(), stat.find('.stat-value').text()])
+      expect(stats).toEqual([
+        ['Occupancy', '25%'],
+        ['Revenue', '$400.00'],
+      ])
+      expect(plain(wrapper.find('.stat-desc').text())).toBe('5 of 20 room nights')
+
+      const [occupancy, revenue] = wrapper.findAll('[role="group"]')
+      expect(occupancy.attributes('aria-label')).toBe('Occupancy')
+      expect(
+        occupancy.findAll('[tabindex="0"]').map((bar) => plain(bar.attributes('aria-label'))),
+      ).toEqual(['Mar 1, 2026: 0%', 'Mar 2 – 8, 2026: 35.7%', 'Mar 9 – 10, 2026: 0%'])
+      expect(occupancy.findAll('.bg-primary')[1].attributes('style')).toContain('height: 35.7%')
+
+      // the top line is rounded up from the best week; the refund-only week draws no bar
+      expect(revenue.attributes('aria-label')).toBe('Revenue')
+      expect(wrapper.findAll('figure')[1].text()).toContain('$500')
+      const revenueBars = revenue.findAll('[tabindex="0"]')
+      expect(plain(revenueBars[1].attributes('data-tip'))).toBe('Mar 2 – 8, 2026: $450.00')
+      expect(revenue.findAll('.bg-primary')[1].attributes('style')).toContain('height: 90%')
+      expect(plain(revenueBars[2].attributes('aria-label'))).toBe('Mar 9 – 10, 2026: -$50.00')
+      expect(revenue.findAll('.bg-primary')[2].attributes('style')).toContain('height: 0%')
+
+      const cells = (row) => row.findAll('td, th').map((cell) => plain(cell.text()))
+      const rows = wrapper.findAll('tbody tr')
+      expect(rows).toHaveLength(3)
+      expect(cells(rows[1])).toEqual(['Mar 2 – 8, 2026', '5', '14', '35.7%', '$450.00'])
+      expect(cells(wrapper.find('tfoot tr'))).toEqual(['Total', '5', '20', '25%', '$400.00'])
+    })
+
+    it('names whole months', async () => {
+      report.rows = [reportRow('2026-02-01', '2026-02-28'), reportRow('2026-03-01', '2026-03-10')]
+      const wrapper = await mountAt(
+        '/dashboard/reports?start=2026-02-01&end=2026-03-10&period=month',
+      )
+
+      expect(wrapper.findAll('tbody tr').map((row) => plain(row.find('td').text()))).toEqual([
+        'February 2026',
+        'Mar 1 – 10, 2026',
+      ])
+    })
+
+    it('starts with the last 13 weeks', async () => {
+      const today = todayISO()
+      const wrapper = await mountAt('/dashboard/reports')
+
+      expect(reportRequests()).toEqual([
+        `/api/v1/reports/?start=${addDays(today, -90)}&end=${today}&period=week`,
+      ])
+      const [start, end] = wrapper.findAll('input[type="date"]')
+      expect(start.element.value).toBe(addDays(today, -90))
+      expect(end.element.value).toBe(today)
+      expect(wrapper.find('select').element.value).toBe('week')
+    })
+
+    it('puts the dates and grouping in the URL', async () => {
+      const wrapper = await mountAt(MARCH)
+
+      await wrapper.find('select').setValue('month')
+      await wrapper.find('form').trigger('submit')
+      await settle()
+
+      expect(router.currentRoute.value.query).toEqual({
+        start: '2026-03-01',
+        end: '2026-03-10',
+        period: 'month',
+      })
+      expect(reportRequests().at(-1)).toBe(
+        '/api/v1/reports/?start=2026-03-01&end=2026-03-10&period=month',
+      )
+    })
+
+    it("shows the API's message for a bad range", async () => {
+      fetchMock.mockImplementationOnce(async () =>
+        reply(400, { detail: ['End date cannot be before start date.'] }),
+      )
+      const wrapper = await mountAt('/dashboard/reports?start=2026-03-10&end=2026-03-01')
+
+      expect(wrapper.find('[role="alert"]').text()).toBe('End date cannot be before start date.')
+    })
+
+    it('exports the report as a CSV file', async () => {
+      URL.createObjectURL = vi.fn(() => 'blob:report')
+      URL.revokeObjectURL = vi.fn()
+      let saved
+      const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
+        saved = { href: this.href, download: this.download }
+      })
+      const wrapper = await mountAt(MARCH)
+
+      await wrapper
+        .findAll('button')
+        .find((button) => button.text() === 'Export CSV')
+        .trigger('click')
+      await settle()
+
+      expect(fetchMock.mock.calls.at(-1)[0]).toBe(
+        '/api/v1/reports/export/?start=2026-03-01&end=2026-03-10&period=week',
+      )
+      expect(saved).toEqual({ href: 'blob:report', download: 'occupancy-and-revenue.csv' })
+      click.mockRestore()
     })
   })
 })
