@@ -72,6 +72,10 @@ router.beforeEach(async (to) => {
   if (to.meta.loggedOutOnly && auth.isLoggedIn) {
     return { name: 'home' }
   }
+  // staff pages list the roles that may open them, e.g. meta: { roles: ['Manager'] }
+  if (to.meta.roles && !auth.hasRole(to.meta.roles)) {
+    return { name: 'home' }
+  }
 })
 
 export default router

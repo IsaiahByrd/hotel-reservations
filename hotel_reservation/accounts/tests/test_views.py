@@ -62,6 +62,20 @@ class UserDetailViewTests(TestCase):
         self.assertIsNone(response.data["preferences"])
         self.assertNotIn("password", response.data["user"])
 
+    def test_user_sees_their_role_names_but_cannot_change_them(self):
+        manager_group, _ = Group.objects.get_or_create(name="Manager")
+        self.owner.groups.add(manager_group)
+        self.api_client.force_authenticate(self.owner)
+
+        response = self.api_client.get(self.detail_url(self.owner.pk))
+        self.assertEqual(response.data["user"]["groups"], ["Manager"])
+
+        response = self.api_client.patch(
+            self.detail_url(self.owner.pk), {"user": {"groups": ["Administrator"]}}, format="json"
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertEqual(response.data["user"]["groups"], ["Manager"])
+
     def test_user_cannot_view_someone_else(self):
         self.api_client.force_authenticate(self.other_user)
         response = self.api_client.get(self.detail_url(self.owner.pk))

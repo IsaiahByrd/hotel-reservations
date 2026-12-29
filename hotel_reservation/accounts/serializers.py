@@ -11,11 +11,13 @@ class UserSerializer(serializers.ModelSerializer):
     """ validates user input; username/name rules come from the model fields, saving is done in services.py """
 
     password = serializers.CharField(write_only=True, style={"input_type": "password"})
+    # role names, so the client can show the right pages; roles are changed elsewhere
+    groups = serializers.SlugRelatedField(many=True, read_only=True, slug_field="name")
 
     class Meta:
         model = User
         fields = ["id", "username", "email", "first_name", "last_name", "password",
-                  "is_active", "is_staff", "is_superuser", "created_at"]
+                  "is_active", "is_staff", "is_superuser", "groups", "created_at"]
         read_only_fields = ["is_active", "is_staff", "is_superuser", "created_at"]
 
     def validate_email(self, value):

@@ -5,11 +5,19 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 
+import { accountKey, getAccount } from '@/api/accounts'
 import { ApiError, publicRequest, send } from '@/api/client'
 import { queryClient } from '@/api/queryClient'
 
 const REFRESH_TOKEN_KEY = 'refreshToken'
 const AUTH_URL = '/_allauth/app/v1'
+
+/** Role (Django group) names. */
+export const ROLES = Object.freeze({
+  GUEST: 'Guest',
+  MANAGER: 'Manager',
+  ADMINISTRATOR: 'Administrator',
+})
 
 /**
  * Login state backed by django-allauth's JWTs. The 5-minute access token is kept only
@@ -22,6 +30,21 @@ export const useAuthStore = defineStore('auth', () => {
   /** allauth's user: `{id, username, email, display}` */
   const user = ref(null)
   const isLoggedIn = computed(() => user.value !== null)
+  /** the user's role names; only decides which pages to show, the API checks every request */
+  const roles = ref([])
+  const isManager = computed(() =>
+    roles.value.some((role) => role === ROLES.MANAGER || role === ROLES.ADMINISTRATOR),
+  )
+  const isAdmin = computed(() => roles.value.includes(ROLES.ADMINISTRATOR))
+
+  /**
+   * Whether the user has any of the given roles.
+   * @param {string[]} allowed role names
+   * @returns {boolean}
+   */
+  function hasRole(allowed) {
+    return roles.value.some((role) => allowed.includes(role))
+  }
 
   // shared so simultaneous expired requests trigger one refresh (each refresh token works once)
   let pendingRefresh = null
@@ -40,8 +63,26 @@ export const useAuthStore = defineStore('auth', () => {
     accessToken.value = null
     refreshToken.value = null
     user.value = null
+    roles.value = []
     localStorage.removeItem(REFRESH_TOKEN_KEY)
     queryClient.clear()
+  }
+
+  /**
+   * Sets the logged-in user and loads their roles. allauth's user has no roles, so they come
+   * from the account endpoint, whose reply also fills the account page's cache.
+   * @param {{id: number}} loggedInUser allauth's user
+   */
+  async function setUser(loggedInUser) {
+    user.value = loggedInUser
+    try {
+      const account = await getAccount(loggedInUser.id)
+      queryClient.setQueryData(accountKey(loggedInUser.id), account)
+      roles.value = account.user.groups ?? []
+    } catch {
+      // without roles only the guest pages show; the API still decides what's allowed
+      roles.value = []
+    }
   }
 
   /**
@@ -57,7 +98,7 @@ export const useAuthStore = defineStore('auth', () => {
       body: { [field]: identifier, password },
     })
     setTokens(reply.meta.access_token, reply.meta.refresh_token)
-    user.value = reply.data.user
+    await setUser(reply.data.user)
   }
 
   /**
@@ -89,7 +130,7 @@ export const useAuthStore = defineStore('auth', () => {
       throw error
     }
     setTokens(reply.meta.access_token, reply.meta.refresh_token)
-    user.value = reply.data.user
+    await setUser(reply.data.user)
   }
 
   /**
@@ -139,7 +180,7 @@ export const useAuthStore = defineStore('auth', () => {
         const { response, data } = await send(`${AUTH_URL}/auth/session`, {
           token: accessToken.value,
         })
-        if (response.ok) user.value = data.data.user
+        if (response.ok) await setUser(data.data.user)
         else clear()
       } catch {
         // server unreachable: stay logged out for now without dropping the saved token
@@ -165,6 +206,10 @@ export const useAuthStore = defineStore('auth', () => {
     refreshToken,
     user,
     isLoggedIn,
+    roles,
+    isManager,
+    isAdmin,
+    hasRole,
     clear,
     login,
     loginWithGoogle,
