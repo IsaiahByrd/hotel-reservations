@@ -39,6 +39,14 @@ async function logout() {
           Manage
         </RouterLink>
         <RouterLink
+          v-if="auth.isAdmin"
+          :to="{ name: 'dashboard' }"
+          class="btn btn-ghost btn-sm"
+          :class="{ 'btn-active': route.path.startsWith('/dashboard') }"
+        >
+          Dashboard
+        </RouterLink>
+        <RouterLink
           :to="{ name: 'account' }"
           class="btn btn-ghost btn-sm"
           active-class="btn-active"

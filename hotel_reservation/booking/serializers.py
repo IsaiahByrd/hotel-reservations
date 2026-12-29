@@ -9,10 +9,16 @@ class BookingSerializer(serializers.ModelSerializer):
     """ Room, price and status are set by the server. """
 
     refundable = serializers.SerializerMethodField()
+    # names for the administrators' bookings table, so it needs no extra requests
+    guest_username = serializers.CharField(source="guest.username", read_only=True)
+    guest_name = serializers.CharField(source="guest.get_full_name", read_only=True)
+    room_number = serializers.CharField(source="room.room_number", read_only=True)
+    room_type_name = serializers.CharField(source="room_type.name", read_only=True)
 
     class Meta:
         model = Booking
-        fields = ["id", "guest", "room", "room_type", "check_in", "check_out", "num_guests",
+        fields = ["id", "guest", "guest_username", "guest_name", "room", "room_number",
+                  "room_type", "room_type_name", "check_in", "check_out", "num_guests",
                   "total_price", "status", "refundable", "created_at", "updated_at", "cancelled_at"]
         read_only_fields = ["guest", "room", "total_price", "status",
                             "created_at", "updated_at", "cancelled_at"]

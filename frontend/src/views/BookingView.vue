@@ -6,11 +6,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { cancelBooking, getBooking } from '@/api/bookings'
 import { getRoomType } from '@/api/rooms'
 import BookingStatusBadge from '@/components/BookingStatusBadge.vue'
+import { useAuthStore } from '@/stores/auth'
 import { canChangeBooking } from '@/utils/bookingPolicy'
 import { formatDate, formatPrice } from '@/utils/roomSearch'
 
 const props = defineProps({ id: { type: String, required: true } })
 const queryClient = useQueryClient()
+const auth = useAuthStore()
 
 const {
   data: booking,
@@ -27,6 +29,11 @@ const { data: roomType } = useQuery({
   queryFn: () => getRoomType(booking.value.room_type),
   enabled: computed(() => Boolean(booking.value)),
 })
+
+// administrators can open any guest's booking
+const isSomeoneElses = computed(
+  () => Boolean(booking.value) && booking.value.guest !== auth.user?.id,
+)
 
 // cancelling and changing follow the same policy
 const canChange = computed(() => Boolean(booking.value) && canChangeBooking(booking.value))
@@ -76,8 +83,22 @@ function closeCancel() {
           a short time.
         </div>
         <dl class="grid grid-cols-[max-content_1fr] gap-x-8 gap-y-2">
+          <template v-if="isSomeoneElses">
+            <dt class="text-base-content/70">Guest</dt>
+            <dd class="font-medium">
+              {{ booking.guest_name || booking.guest_username }}
+              <span v-if="booking.guest_name" class="font-normal text-base-content/70">
+                ({{ booking.guest_username }})
+              </span>
+            </dd>
+          </template>
           <dt class="text-base-content/70">Room</dt>
-          <dd class="font-medium">{{ roomType?.name ?? '…' }}</dd>
+          <dd class="font-medium">
+            {{ roomType?.name ?? '…' }}
+            <span v-if="isSomeoneElses" class="font-normal text-base-content/70">
+              · Room {{ booking.room_number }}
+            </span>
+          </dd>
           <dt class="text-base-content/70">Check-in</dt>
           <dd>{{ formatDate(booking.check_in) }}</dd>
           <dt class="text-base-content/70">Check-out</dt>
@@ -96,8 +117,19 @@ function closeCancel() {
           </button>
         </div>
         <div class="card-actions border-t border-base-300 pt-4">
-          <RouterLink :to="{ name: 'my-bookings' }" class="btn btn-ghost">My Bookings</RouterLink>
-          <RouterLink :to="{ name: 'search' }" class="btn btn-ghost">Find Another Room</RouterLink>
+          <RouterLink
+            v-if="isSomeoneElses"
+            :to="{ name: 'dashboard-bookings' }"
+            class="btn btn-ghost"
+          >
+            All Bookings
+          </RouterLink>
+          <template v-else>
+            <RouterLink :to="{ name: 'my-bookings' }" class="btn btn-ghost">My Bookings</RouterLink>
+            <RouterLink :to="{ name: 'search' }" class="btn btn-ghost"
+              >Find Another Room</RouterLink
+            >
+          </template>
         </div>
       </template>
     </div>
