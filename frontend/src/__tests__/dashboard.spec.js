@@ -69,6 +69,9 @@ describe('administrator dashboard', () => {
   let bookings
   let transactions
   let report
+  let users
+  // what a role change replies; a test can make it fail
+  let roleReply
   // what the CSV export replies; a test can make it fail
   let exportReply
   let mounted
@@ -108,15 +111,38 @@ describe('administrator dashboard', () => {
       ],
       totals: { nights_booked: 5, nights_available: 20, occupancy: 25, revenue: '400.00' },
     }
+    users = [
+      {
+        id: 1,
+        username: 'admin',
+        email: 'admin@example.com',
+        first_name: '',
+        last_name: '',
+        groups: ['Administrator'],
+      },
+      {
+        id: 7,
+        username: 'ada',
+        email: 'ada@example.com',
+        first_name: 'Ada',
+        last_name: 'Lovelace',
+        groups: ['Guest'],
+      },
+    ]
+    roleReply = (id, body) =>
+      reply(200, { ...users.find((user) => user.id === id), groups: [body.role] })
     exportReply = () =>
       new Response('id,status\n2,succeeded\n', {
         status: 200,
         headers: { 'Content-Type': 'text/csv' },
       })
-    fetchMock = vi.fn(async (url) => {
+    fetchMock = vi.fn(async (url, options) => {
       if (url.startsWith('/api/v1/payments/transactions/export/?')) return exportReply()
       if (url.startsWith('/api/v1/reports/export/?')) return exportReply()
       if (url.startsWith('/api/v1/reports/?')) return reply(200, report)
+      if (url.startsWith('/api/v1/accounts/users/?')) return reply(200, users)
+      const role = url.match(/^\/api\/v1\/accounts\/users\/(\d+)\/role\/$/)
+      if (role) return roleReply(Number(role[1]), JSON.parse(options.body))
       if (url.startsWith('/api/v1/payments/transactions/?')) return reply(200, transactions)
       if (url.startsWith('/api/v1/bookings/?')) return reply(200, bookings)
       if (url === '/api/v1/bookings/42/') return reply(200, bookings[0])
@@ -446,6 +472,72 @@ describe('administrator dashboard', () => {
       )
       expect(saved).toEqual({ href: 'blob:report', download: 'occupancy-and-revenue.csv' })
       click.mockRestore()
+    })
+  })
+
+  describe('users', () => {
+    const userRequests = () =>
+      fetchMock.mock.calls
+        .filter(([url]) => url.startsWith('/api/v1/accounts/users/'))
+        .map(([url, options]) => [options?.method ?? 'GET', url, options?.body])
+    const roleSelect = (wrapper, username) =>
+      wrapper.find(`select[aria-label="Role for ${username}"]`)
+
+    it('lists users with their roles and keeps your own role locked', async () => {
+      const wrapper = await mountAt('/dashboard/users')
+
+      expect(userRequests()).toEqual([['GET', '/api/v1/accounts/users/?', undefined]])
+      expect(wrapper.text()).toContain('2 users')
+      const [you, ada] = wrapper.findAll('tbody tr')
+      expect(you.text()).toContain('You')
+      expect(roleSelect(wrapper, 'admin').element.value).toBe('Administrator')
+      expect(roleSelect(wrapper, 'admin').attributes('disabled')).toBeDefined()
+      expect(ada.text()).toContain('Ada Lovelace')
+      expect(roleSelect(wrapper, 'ada').element.value).toBe('Guest')
+      expect(ada.find('button').attributes('disabled')).toBeDefined()
+    })
+
+    it('searches through the URL', async () => {
+      const wrapper = await mountAt('/dashboard/users')
+
+      await wrapper.find('input[type="search"]').setValue('ada')
+      await wrapper.find('form').trigger('submit')
+      await settle()
+
+      expect(router.currentRoute.value.query).toEqual({ search: 'ada' })
+      expect(userRequests().at(-1)[1]).toBe('/api/v1/accounts/users/?search=ada')
+    })
+
+    it("saves a user's new role", async () => {
+      const wrapper = await mountAt('/dashboard/users')
+
+      await roleSelect(wrapper, 'ada').setValue('Manager')
+      const row = wrapper.findAll('tbody tr')[1]
+      await row.find('button').trigger('click')
+      await settle()
+
+      expect(userRequests().at(-1)).toEqual([
+        'PUT',
+        '/api/v1/accounts/users/7/role/',
+        JSON.stringify({ role: 'Manager' }),
+      ])
+      expect(roleSelect(wrapper, 'ada').element.value).toBe('Manager')
+      expect(row.text()).toContain('Saved.')
+      expect(row.find('button').attributes('disabled')).toBeDefined()
+    })
+
+    it("shows the API's message when a role can't be changed", async () => {
+      roleReply = () => reply(400, { role: ["You can't remove your own Administrator role."] })
+      const wrapper = await mountAt('/dashboard/users')
+
+      await roleSelect(wrapper, 'ada').setValue('Administrator')
+      await wrapper.findAll('tbody tr')[1].find('button').trigger('click')
+      await settle()
+
+      expect(wrapper.find('[role="alert"]').text()).toContain(
+        "You can't remove your own Administrator role.",
+      )
+      expect(roleSelect(wrapper, 'ada').element.value).toBe('Administrator')
     })
   })
 })

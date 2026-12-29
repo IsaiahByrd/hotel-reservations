@@ -7,6 +7,7 @@ const tabs = [
   { name: 'dashboard-bookings', label: 'Bookings' },
   { name: 'dashboard-transactions', label: 'Transactions' },
   { name: 'dashboard-reports', label: 'Reports' },
+  { name: 'dashboard-users', label: 'Users' },
 ]
 </script>
 

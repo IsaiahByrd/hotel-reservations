@@ -177,3 +177,100 @@ class UserDetailViewTests(TestCase):
 
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
         self.assertTrue(User.objects.filter(pk=self.owner.pk).exists())
+
+
+class UserRoleViewTests(TestCase):
+    def setUp(self):
+        self.api_client = APIClient()
+        self.groups = {
+            name: Group.objects.get_or_create(name=name)[0] for name in ("Guest", "Manager", "Administrator")
+        }
+        self.admin = self.create_user("admin", "Administrator", first_name="Grace", last_name="Hopper")
+        self.guest = self.create_user("ada", "Guest", first_name="Ada", last_name="Lovelace")
+        self.manager = self.create_user("bob", "Manager", email="bob@hotel.example")
+
+    def create_user(self, username, role, **fields):
+        """ creates a user in one role group """
+        fields.setdefault("email", f"{username}@example.com")
+        user = User.objects.create_user(username=username, password="x", **fields)
+        user.groups.add(self.groups[role])
+        return user
+
+    def role_url(self, user_id):
+        """ builds the role url for a user id """
+        return reverse("accounts:user-role", kwargs={"user_id": user_id})
+
+    def test_admin_lists_users_with_their_roles(self):
+        self.api_client.force_authenticate(self.admin)
+        response = self.api_client.get(reverse("accounts:user-list"))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertEqual(
+            [(user["username"], user["groups"]) for user in response.data],
+            [("ada", ["Guest"]), ("admin", ["Administrator"]), ("bob", ["Manager"])],
+        )
+        self.assertNotIn("password", response.data[0])
+
+    def test_search_matches_every_word_in_names_usernames_and_emails(self):
+        self.api_client.force_authenticate(self.admin)
+        url = reverse("accounts:user-list")
+
+        for search, usernames in [
+            ("ada lovelace", ["ada"]),
+            ("HOTEL.example", ["bob"]),
+            ("ada hopper", []),
+            ("", ["ada", "admin", "bob"]),
+        ]:
+            with self.subTest(search=search):
+                response = self.api_client.get(url, {"search": search})
+                self.assertEqual([user["username"] for user in response.data], usernames)
+
+    def test_admin_sets_a_users_only_role(self):
+        self.api_client.force_authenticate(self.admin)
+        response = self.api_client.put(self.role_url(self.guest.pk), {"role": "Manager"}, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertEqual(response.data["groups"], ["Manager"])
+        self.assertEqual(list(self.guest.groups.values_list("name", flat=True)), ["Manager"])
+
+    def test_unknown_role_or_user_is_rejected(self):
+        self.api_client.force_authenticate(self.admin)
+
+        response = self.api_client.put(self.role_url(self.guest.pk), {"role": "Owner"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("role", response.data)
+
+        response = self.api_client.put(self.role_url(self.guest.pk + 1000), {"role": "Guest"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_admin_cannot_remove_their_own_administrator_role(self):
+        self.api_client.force_authenticate(self.admin)
+
+        response = self.api_client.put(self.role_url(self.admin.pk), {"role": "Manager"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.data["role"], ["You can't remove your own Administrator role."])
+        self.assertEqual(list(self.admin.groups.values_list("name", flat=True)), ["Administrator"])
+
+        response = self.api_client.put(self.role_url(self.admin.pk), {"role": "Administrator"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+
+    def test_new_role_applies_to_the_users_next_request(self):
+        self.api_client.force_authenticate(self.admin)
+        self.api_client.put(self.role_url(self.manager.pk), {"role": "Administrator"}, format="json")
+
+        self.api_client.force_authenticate(self.manager)
+        response = self.api_client.get(reverse("accounts:user-list"))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_guests_and_managers_cannot_see_or_change_roles(self):
+        for user in (self.guest, self.manager):
+            with self.subTest(user=user.username):
+                self.api_client.force_authenticate(user)
+
+                response = self.api_client.get(reverse("accounts:user-list"))
+                self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+                response = self.api_client.put(self.role_url(user.pk), {"role": "Administrator"}, format="json")
+                self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+        self.assertEqual(list(self.manager.groups.values_list("name", flat=True)), ["Manager"])
