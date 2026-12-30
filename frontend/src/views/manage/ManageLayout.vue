@@ -15,7 +15,7 @@ const isActive = (tab) => route.name === tab.name || route.meta.tab === tab.name
 
 <template>
   <section class="flex flex-col gap-6">
-    <h1 class="text-3xl font-bold">Manage hotel</h1>
+    <h1 class="text-3xl font-bold">Manage Hotel</h1>
     <nav role="tablist" class="tabs-box tabs w-fit gap-2">
       <RouterLink
         v-for="tab in tabs"

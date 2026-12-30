@@ -117,6 +117,68 @@ class RoomsApiTests(APITestCase):
         self.assertEqual(response.status_code, 204)
         self.assertEqual(self.client.get(detail_url).status_code, 404)
 
+    def test_add_rooms_uses_the_floors_lowest_free_numbers(self):
+        Room.objects.create(room_type=self.room_type, room_number="103", available=True)
+
+        response = self.client.post(
+            "/api/v1/rooms/bulk/",
+            {"room_type_id": self.other_room_type.id, "floor": 1, "count": 3},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual([room["room_number"] for room in response.data], ["102", "104", "105"])
+        self.assertTrue(all(room["room_type"] == self.other_room_type.id for room in response.data))
+        self.assertTrue(all(room["available"] for room in response.data))
+
+    def test_add_rooms_rejects_bad_input_and_a_full_floor(self):
+        for payload, field in [
+            ({"floor": 0, "count": 1}, "floor"),
+            ({"floor": 1, "count": 0}, "count"),
+            ({"floor": 1, "count": 1, "room_type_id": 999}, "room_type_id"),
+        ]:
+            with self.subTest(payload=payload):
+                response = self.client.post(
+                    "/api/v1/rooms/bulk/", {"room_type_id": self.room_type.id, **payload}, format="json"
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(field, response.data)
+
+        # 101 is taken, so floor 1 has 98 numbers left
+        response = self.client.post(
+            "/api/v1/rooms/bulk/", {"room_type_id": self.room_type.id, "floor": 1, "count": 99}, format="json"
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data["count"], ["Floor 1 only has 98 free room numbers."])
+        self.assertEqual(Room.objects.count(), 2)
+
+    def test_add_rooms_asks_to_retry_when_a_number_was_just_taken(self):
+        with patch("rooms.services._free_room_numbers", return_value=["101"]):
+            response = self.client.post(
+                "/api/v1/rooms/bulk/", {"room_type_id": self.room_type.id, "floor": 1, "count": 1}, format="json"
+            )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("try again", str(response.data["detail"]))
+
+    def test_guest_cannot_add_rooms(self):
+        self.client.force_authenticate(self.guest)
+        response = self.client.post(
+            "/api/v1/rooms/bulk/", {"room_type_id": self.room_type.id, "floor": 1, "count": 1}, format="json"
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(Room.objects.count(), 2)
+
+    def test_room_number_can_change_but_not_to_one_in_use(self):
+        response = self.client.patch(f"/api/v1/rooms/{self.room.id}/", {"room_number": "201"}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data["room_number"], ["Another room already has this number."])
+
+        response = self.client.patch(f"/api/v1/rooms/{self.room.id}/", {"room_number": "150"}, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["room_number"], "150")
+
     def test_room_endpoints_filter_guest_visibility_and_protect_writes(self):
         self.client.force_authenticate(self.guest)
         response = self.client.get("/api/v1/rooms/")

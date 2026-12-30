@@ -88,6 +88,17 @@ export const roomTypes = resource('/api/v1/rooms/types/')
 /** Rooms. Create and update take `{room_number, room_type_id, available}`. */
 export const rooms = resource('/api/v1/rooms/')
 
+/**
+ * Adds rooms on a floor. The API gives them the floor's lowest free numbers (floor 2 uses
+ * 201–299), so a deleted room's number is used again.
+ * @param {{room_type_id: number, floor: number, count: number, available: boolean}} fields
+ * @returns {Promise<Room[]>} the new rooms
+ * @throws {ApiError} e.g. when the floor doesn't have that many free numbers
+ */
+export function addRooms(fields) {
+  return apiRequest('/api/v1/rooms/bulk/', { method: 'POST', body: fields })
+}
+
 /** Amenities. Create and update take `{name, description}`. */
 export const amenities = resource('/api/v1/rooms/amenities/')
 
