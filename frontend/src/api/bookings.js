@@ -18,7 +18,11 @@ import { apiRequest } from '@/api/client'
  * @typedef {object} Booking
  * @property {number} id
  * @property {number} guest id of the user who booked
+ * @property {string} guest_username
+ * @property {string} guest_name full name; empty if the guest never gave one
+ * @property {string} room_number the room the guest was given
  * @property {number} room_type room type id
+ * @property {string} room_type_name
  * @property {string} check_in YYYY-MM-DD
  * @property {string} check_out YYYY-MM-DD
  * @property {number} num_guests
@@ -80,6 +84,30 @@ export function getBooking(id) {
  */
 export function listBookings(when) {
   return apiRequest(`/api/v1/bookings/?${new URLSearchParams({ when })}`)
+}
+
+/** The filters `searchBookings` accepts, with the same names as the API's query parameters. */
+export const BOOKING_FILTERS = Object.freeze([
+  'search',
+  'room_number',
+  'status',
+  'date_from',
+  'date_to',
+  'sort',
+])
+
+/**
+ * Searches every guest's bookings, for administrators. Guests get only their own.
+ * @param {{search?: string, room_number?: string, status?: string, date_from?: string,
+ *   date_to?: string, sort?: string}} filters empty ones are left out. `search` matches the
+ *   guest's name, username or email; the dates keep any stay that touches the range; `sort` is
+ *   e.g. `check_in` or `-total_price`
+ * @returns {Promise<Booking[]>} newest check-in first unless sorted
+ */
+export function searchBookings(filters) {
+  const params = new URLSearchParams()
+  for (const name of BOOKING_FILTERS) if (filters[name]) params.set(name, filters[name])
+  return apiRequest(`/api/v1/bookings/?${params}`)
 }
 
 /**

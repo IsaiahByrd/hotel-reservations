@@ -89,6 +89,19 @@ const router = createRouter({
         },
       ],
     },
+    {
+      path: '/dashboard',
+      component: () => import('@/views/dashboard/DashboardLayout.vue'),
+      meta: { requiresAuth: true, roles: [ROLES.ADMINISTRATOR] },
+      children: [
+        { path: '', name: 'dashboard', redirect: { name: 'dashboard-bookings' } },
+        {
+          path: 'bookings',
+          name: 'dashboard-bookings',
+          component: () => import('@/views/dashboard/BookingsView.vue'),
+        },
+      ],
+    },
   ],
 })
 
