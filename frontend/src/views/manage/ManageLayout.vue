@@ -12,7 +12,7 @@ const tabs = [
 
 <template>
   <section class="flex flex-col gap-6">
-    <h1 class="text-3xl font-bold">Manage hotel</h1>
+    <h1 class="text-3xl font-bold">Manage Hotel</h1>
     <PageTabs :tabs="tabs" />
     <RouterView />
   </section>

@@ -1,4 +1,4 @@
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
@@ -6,6 +6,7 @@ from rest_framework import serializers
 from .models import Amenity, Room, RoomType, RoomTypeAmenity, RoomTypePrice
 from .serializers import (
     AmenitySerializer,
+    RoomBatchSerializer,
     RoomSerializer,
     RoomTypeAmenitySerializer,
     RoomTypePriceSerializer,
@@ -64,6 +65,44 @@ def update_room(room_id: int, data, partial=False, context=None):
 def delete_room(room_id: int):
     room = get_object_or_404(Room, pk=room_id)
     room.delete()
+
+
+def _free_room_numbers(floor: int):
+    """ Floor 2's numbers run 201-299; returns the ones no room has yet, lowest first. """
+    numbers = [str(floor * 100 + n) for n in range(1, 100)]
+    taken = set(Room.objects.filter(room_number__in=numbers).values_list("room_number", flat=True))
+    return [number for number in numbers if number not in taken]
+
+
+def add_rooms(data, context: dict | None = None):
+    """ Adds rooms on a floor using its lowest free numbers, so deleted numbers are reused. """
+    serializer = RoomBatchSerializer(data=data)
+    serializer.is_valid(raise_exception=True)
+    floor = serializer.validated_data["floor"]
+    count = serializer.validated_data["count"]
+
+    free_numbers = _free_room_numbers(floor)
+    if len(free_numbers) < count:
+        raise serializers.ValidationError(
+            {"count": [f"Floor {floor} only has {len(free_numbers)} free room numbers."]}
+        )
+
+    try:
+        with transaction.atomic():
+            rooms = Room.objects.bulk_create(
+                Room(
+                    room_type=serializer.validated_data["room_type"],
+                    room_number=number,
+                    available=serializer.validated_data["available"],
+                )
+                for number in free_numbers[:count]
+            )
+    except IntegrityError as exc:
+        # someone else took one of these numbers since we looked
+        raise serializers.ValidationError(
+            {"detail": ["Another room was just added on this floor. Please try again."]}
+        ) from exc
+    return RoomSerializer(rooms, many=True, context=context).data
 
 # ======================== ROOM TYPES ========================
 

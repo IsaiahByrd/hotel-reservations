@@ -249,18 +249,87 @@ describe('manager pages', () => {
     expect(wrapper.find('input[aria-label="Room 101 available"]').element.checked).toBe(false)
   })
 
-  it('adds a room of the filtered type', async () => {
+  it('adds a room with a number of your choosing', async () => {
     const wrapper = await mountAt('/manage/rooms?type=4')
 
-    await button(wrapper, 'Add Room').trigger('click')
-    await wrapper.find('[role="dialog"] input').setValue('202')
+    await button(wrapper, 'Add Rooms').trigger('click')
+    await wrapper.find('[role="dialog"] input[placeholder="Next free number"]').setValue('250')
+    // the typed number decides the floor
+    const floor = wrapper.findAll('[role="dialog"] input[type="number"]')[1]
+    expect(floor.attributes('disabled')).toBeDefined()
     await wrapper.find('[role="dialog"] form').trigger('submit')
     await settle()
 
     expect(writes()).toEqual([
-      ['POST', '/api/v1/rooms/', { room_number: '202', room_type_id: 4, available: true }],
+      ['POST', '/api/v1/rooms/', { room_number: '250', room_type_id: 4, available: true }],
     ])
-    expect(wrapper.findAll('tbody tr').map((row) => row.find('td').text())).toEqual(['201', '202'])
+    expect(wrapper.findAll('tbody tr').map((row) => row.find('td').text())).toEqual(['201', '250'])
+    expect(wrapper.find('.alert-success').text()).toBe('Added room 250.')
+  })
+
+  it("adds several rooms with the floor's next free numbers", async () => {
+    overrides['POST /api/v1/rooms/bulk/'] = () => {
+      const added = [
+        { id: nextId++, room_number: '202', room_type: 4, available: true },
+        { id: nextId++, room_number: '203', room_type: 4, available: true },
+      ]
+      db.rooms.push(...added)
+      return reply(201, added)
+    }
+    const wrapper = await mountAt('/manage/rooms?type=4')
+
+    await button(wrapper, 'Add Rooms').trigger('click')
+    const [count, floor] = wrapper.findAll('[role="dialog"] input[type="number"]')
+    await wrapper.find('input[placeholder="Next free number"]').setValue('250')
+    await count.setValue('2')
+    await floor.setValue('2')
+    // a typed number only makes sense for one room, so it's cleared and locked
+    const number = wrapper.find('input[placeholder="Only for one room"]')
+    expect(number.element.value).toBe('')
+    expect(number.attributes('disabled')).toBeDefined()
+    expect(floor.attributes('disabled')).toBeUndefined()
+    await wrapper.find('[role="dialog"] form').trigger('submit')
+    await settle()
+
+    expect(writes()).toEqual([
+      ['POST', '/api/v1/rooms/bulk/', { room_type_id: 4, floor: 2, count: 2, available: true }],
+    ])
+    expect(wrapper.findAll('tbody tr').map((row) => row.find('td').text())).toEqual([
+      '201',
+      '202',
+      '203',
+    ])
+    expect(wrapper.find('.alert-success').text()).toBe('Added rooms 202, 203.')
+  })
+
+  it("shows the API's message when a floor is full", async () => {
+    overrides['POST /api/v1/rooms/bulk/'] = () =>
+      reply(400, { count: ['Floor 1 only has 2 free room numbers.'] })
+    const wrapper = await mountAt('/manage/rooms?type=3')
+
+    await button(wrapper, 'Add Rooms').trigger('click')
+    await wrapper.find('[role="dialog"] input[type="number"]').setValue('5')
+    await wrapper.find('[role="dialog"] form').trigger('submit')
+    await settle()
+
+    expect(wrapper.find('[role="dialog"]').text()).toContain(
+      'Floor 1 only has 2 free room numbers.',
+    )
+    expect(db.rooms).toHaveLength(3)
+  })
+
+  it("changes a room's number", async () => {
+    const wrapper = await mountAt('/manage/rooms')
+
+    await wrapper.findAll('tbody tr')[0].findAll('button')[0].trigger('click')
+    await wrapper.find('[role="dialog"] input').setValue('105')
+    await wrapper.find('[role="dialog"] form').trigger('submit')
+    await settle()
+
+    expect(writes()).toEqual([
+      ['PATCH', '/api/v1/rooms/1/', { room_number: '105', room_type_id: 3, available: true }],
+    ])
+    expect(wrapper.findAll('tbody tr')[1].find('td').text()).toBe('105')
   })
 
   it('edits an amenity', async () => {
