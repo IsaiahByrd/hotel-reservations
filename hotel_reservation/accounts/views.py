@@ -5,15 +5,20 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .permissions import IsAdministrator
 from .serializers import (
     UserPreferencesSerializer,
     UserProfileSerializer,
+    UserRoleSerializer,
+    UserSearchSerializer,
     UserSerializer,
 )
 from .services import (
     create_user_with_profile_and_preferences,
     delete_user_with_profile_and_preferences,
     get_user_with_profile_and_preferences,
+    search_users,
+    set_user_role,
     update_user_with_profile_and_preferences,
 )
 
@@ -100,3 +105,29 @@ class UserDetailView(APIView):
         if is_deleting_self:
             logout(request)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class UserListView(APIView):
+    """ GET lists users with their roles, filtered by ?search=; administrators only """
+
+    permission_classes = [IsAdministrator]
+
+    def get(self, request):
+        query = UserSearchSerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        users = search_users(query.validated_data.get("search", ""))
+        return Response(UserSerializer(users, many=True).data)
+
+
+class UserRoleView(APIView):
+    """ PUT {"role": ...} makes that the user's only role; administrators only """
+
+    permission_classes = [IsAdministrator]
+
+    def put(self, request, user_id):
+        serializer = UserRoleSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user, _, _ = get_user_with_profile_and_preferences(user_id)
+        set_user_role(user, serializer.validated_data["role"], changed_by=request.user)
+        # role checks read the groups on every request, so the change applies to their next one
+        return Response(UserSerializer(user).data)

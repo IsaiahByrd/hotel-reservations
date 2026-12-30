@@ -1,7 +1,7 @@
 from django.contrib.auth.models import Group
 from django.core.exceptions import ImproperlyConfigured
 from django.db import IntegrityError, transaction
-from django.db.models import ProtectedError
+from django.db.models import ProtectedError, Q
 from rest_framework.exceptions import NotFound, ValidationError
 
 from .models import User, UserPreferences, UserProfile
@@ -10,16 +10,22 @@ from .models import User, UserPreferences, UserProfile
 # DRF turns the ValidationError/NotFound raised here into 400/404 responses
 
 GUEST_GROUP_NAME = "Guest"
+ADMINISTRATOR_GROUP_NAME = "Administrator"
+# every user is in exactly one of these groups
+ROLE_NAMES = (GUEST_GROUP_NAME, "Manager", ADMINISTRATOR_GROUP_NAME)
+
+
+def _get_group(name):
+    """ returns a role group, which the init_groups command creates """
+    try:
+        return Group.objects.get(name=name)
+    except Group.DoesNotExist as exc:
+        raise ImproperlyConfigured(f"The '{name}' group is missing; run 'manage.py init_groups'.") from exc
 
 
 def get_guest_group():
-    """ returns the Guest group, which the init_groups command creates """
-    try:
-        return Group.objects.get(name=GUEST_GROUP_NAME)
-    except Group.DoesNotExist as exc:
-        raise ImproperlyConfigured(
-            f"The '{GUEST_GROUP_NAME}' group is missing; run 'manage.py init_groups'."
-        ) from exc
+    """ returns the Guest group """
+    return _get_group(GUEST_GROUP_NAME)
 
 
 def create_user_with_profile_and_preferences(user_data, profile_data=None, preferences_data=None):
@@ -99,3 +105,27 @@ def delete_user_with_profile_and_preferences(user):
     except ProtectedError as exc:
         # Booking.guest uses on_delete=PROTECT, so users with bookings can't be removed
         raise ValidationError(f"Cannot delete user '{user.username}': they have bookings.") from exc
+
+
+def search_users(search=""):
+    """ users whose username, email or name contains every word of the search, by username """
+    users = User.objects.prefetch_related("groups").order_by("username")
+    for word in search.split():
+        users = users.filter(
+            Q(username__icontains=word)
+            | Q(email__icontains=word)
+            | Q(first_name__icontains=word)
+            | Q(last_name__icontains=word)
+        )
+    return users
+
+
+def set_user_role(user, role, *, changed_by):
+    """ puts the user in exactly one role group; administrators can't demote themselves """
+    # otherwise the last administrator could lock everyone out of the dashboard
+    if user.pk == changed_by.pk and role != ADMINISTRATOR_GROUP_NAME:
+        raise ValidationError({"role": ["You can't remove your own Administrator role."]})
+    group = _get_group(role)
+    with transaction.atomic():
+        user.groups.set([group])
+    return user

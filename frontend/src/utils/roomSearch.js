@@ -69,6 +69,30 @@ export function formatDate(isoDate) {
   return longDate.format(Date.parse(isoDate))
 }
 
+/**
+ * Moves a date by a number of days.
+ * @param {string} isoDate YYYY-MM-DD
+ * @param {number} days negative to go back
+ * @returns {string} YYYY-MM-DD
+ */
+export function addDays(isoDate, days) {
+  const date = new Date(Date.parse(isoDate))
+  date.setUTCDate(date.getUTCDate() + days)
+  return date.toISOString().slice(0, 10)
+}
+
+const dateTime = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' })
+
+/**
+ * Formats an API timestamp such as "2026-12-29T15:45:00Z" in the user's time zone, as
+ * "Dec 29, 2026, 3:45 PM".
+ * @param {string} isoDateTime
+ * @returns {string}
+ */
+export function formatDateTime(isoDateTime) {
+  return dateTime.format(new Date(isoDateTime))
+}
+
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 
 /**

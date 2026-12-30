@@ -5,6 +5,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
 from .models import User, UserPreferences, UserProfile
+from .services import ROLE_NAMES
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -82,3 +83,17 @@ class UserPreferencesSerializer(serializers.ModelSerializer):
                 f"Preferences must be a JSON object, got {type(value).__name__}."
             )
         return value
+
+
+
+class UserSearchSerializer(serializers.Serializer):
+    """ validates the user list's query string """
+
+    search = serializers.CharField(required=False, allow_blank=True, max_length=150)
+
+
+
+class UserRoleSerializer(serializers.Serializer):
+    """ validates a role change """
+
+    role = serializers.ChoiceField(choices=ROLE_NAMES)

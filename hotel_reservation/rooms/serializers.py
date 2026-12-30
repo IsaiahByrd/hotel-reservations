@@ -1,5 +1,6 @@
 from accounts.permissions import IsAdministrator, IsManager
 from rest_framework import serializers
+from rest_framework.validators import UniqueValidator
 
 from .models import Amenity, Room, RoomType, RoomTypeAmenity, RoomTypePrice
 
@@ -26,6 +27,10 @@ class RoomTypeSerializer(serializers.ModelSerializer):
 
 
 class RoomSerializer(serializers.ModelSerializer):
+    room_number = serializers.CharField(
+        max_length=10,
+        validators=[UniqueValidator(Room.objects.all(), message="Another room already has this number.")],
+    )
     room_type = serializers.PrimaryKeyRelatedField(read_only=True)
     room_type_id = serializers.PrimaryKeyRelatedField( # separate to accept a room_type id in POST requests
         queryset=RoomType.objects.all(),
@@ -36,6 +41,15 @@ class RoomSerializer(serializers.ModelSerializer):
     class Meta:
         model = Room
         fields = ["id", "room_number", "room_type", "room_type_id", "available"]
+
+
+class RoomBatchSerializer(serializers.Serializer):
+    """ Rooms to add on one floor; the service picks their numbers. """
+
+    room_type_id = serializers.PrimaryKeyRelatedField(queryset=RoomType.objects.all(), source="room_type")
+    floor = serializers.IntegerField(min_value=1, max_value=99)
+    count = serializers.IntegerField(min_value=1, max_value=99)
+    available = serializers.BooleanField(default=True)
 
 
 class AmenitySerializer(serializers.ModelSerializer):

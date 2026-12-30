@@ -1,9 +1,10 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 
 import {
+  addRooms,
   refreshRoomData,
   roomKeys,
   roomTypes as roomTypesApi,
@@ -47,13 +48,38 @@ const {
   onSettled: () => refreshRoomData(queryClient),
 })
 
-const room = useRecordDialog(roomsApi, {
-  blank: () => ({ room_number: '', room_type_id: typeFilter.value || '', available: true }),
+// a typed room number only works when adding one room, and then the floor isn't needed
+const isOneRoom = (form) => Number(form.count) === 1
+const hasTypedNumber = (form) => isOneRoom(form) && Boolean(form.room_number)
+
+// adding one room with a typed number uses it; otherwise the API picks the floor's free numbers
+const roomDialogApi = {
+  ...roomsApi,
+  create: ({ count, floor, room_number, ...fields }) =>
+    hasTypedNumber({ count, room_number })
+      ? roomsApi.create({ ...fields, room_number }).then((created) => [created])
+      : addRooms({ ...fields, floor, count }),
+}
+
+// the numbers of the rooms just added, to confirm them
+const added = ref([])
+
+const room = useRecordDialog(roomDialogApi, {
+  blank: () => ({
+    room_type_id: typeFilter.value || '',
+    count: 1,
+    floor: 1,
+    room_number: '',
+    available: true,
+  }),
   toForm: (record) => ({
     room_number: record.room_number,
     room_type_id: record.room_type,
     available: record.available,
   }),
+  onSaved: (saved, mode) => {
+    added.value = mode === 'create' ? saved.map((created) => created.room_number) : []
+  },
 })
 </script>
 
@@ -69,12 +95,15 @@ const room = useRecordDialog(roomsApi, {
           </option>
         </select>
       </label>
-      <button type="button" class="btn btn-primary" @click="room.openCreate()">Add Room</button>
+      <button type="button" class="btn btn-primary" @click="room.openCreate()">Add Rooms</button>
     </div>
     <p class="text-sm text-base-content/70">
       Unavailable rooms (for example, under repair) can't be booked.
     </p>
 
+    <div v-if="added.length" role="status" class="alert alert-success alert-soft">
+      Added {{ added.length === 1 ? 'room' : 'rooms' }} {{ added.join(', ') }}.
+    </div>
     <div v-if="toggleError" role="alert" class="alert alert-error alert-soft">
       {{ toggleError.message }}
     </div>
@@ -141,9 +170,68 @@ const room = useRecordDialog(roomsApi, {
       <p>A room with bookings can't be deleted. Turn off Available instead to stop new bookings.</p>
     </ModalForm>
     <ModalForm
+      v-else-if="room.dialog?.mode === 'create'"
+      title="Add rooms"
+      :submit-label="room.dialog.form.count > 1 ? 'Add Rooms' : 'Add Room'"
+      :pending="room.isPending"
+      :error="room.error"
+      @submit="room.submit()"
+      @close="room.close()"
+    >
+      <div class="grid gap-4 sm:grid-cols-2">
+        <label class="flex flex-col gap-1">
+          <span class="text-sm font-medium">Room type</span>
+          <select v-model="room.dialog.form.room_type_id" class="select w-full" required>
+            <option disabled value="">Choose a type</option>
+            <option v-for="type in roomTypes" :key="type.id" :value="type.id">
+              {{ type.name }}
+            </option>
+          </select>
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-sm font-medium">How many</span>
+          <input
+            v-model.number="room.dialog.form.count"
+            type="number"
+            min="1"
+            max="99"
+            class="input w-full"
+            required
+            @input="isOneRoom(room.dialog.form) || (room.dialog.form.room_number = '')"
+          />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-sm font-medium">Room number (optional)</span>
+          <input
+            v-model.trim="room.dialog.form.room_number"
+            class="input w-full"
+            maxlength="10"
+            :disabled="!isOneRoom(room.dialog.form)"
+            :placeholder="isOneRoom(room.dialog.form) ? 'Next free number' : 'Only for one room'"
+          />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-sm font-medium">Floor</span>
+          <input
+            v-model.number="room.dialog.form.floor"
+            type="number"
+            min="1"
+            max="99"
+            class="input w-full"
+            required
+            :disabled="hasTypedNumber(room.dialog.form)"
+          />
+        </label>
+        <label class="flex items-center gap-2 sm:col-span-2">
+          <input v-model="room.dialog.form.available" type="checkbox" class="checkbox" />
+          Available for booking
+        </label>
+      </div>
+    </ModalForm>
+    <ModalForm
       v-else-if="room.dialog"
-      :title="room.dialog.mode === 'create' ? 'Add room' : 'Edit room'"
-      :submit-label="room.dialog.mode === 'create' ? 'Add Room' : 'Save Changes'"
+      title="Edit room"
+      submit-label="Save Changes"
       :pending="room.isPending"
       :error="room.error"
       @submit="room.submit()"

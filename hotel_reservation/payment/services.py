@@ -5,7 +5,7 @@ import stripe
 from booking.models import Booking
 from django.conf import settings
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Q, Sum
 
 from payment.models import Payment, PaymentMethod, Receipt, Refund, StripeCustomer
 
@@ -435,3 +435,30 @@ def process_refund(refund) -> None:
         return
     # shortcut: refunds made outside this API (e.g. the Dashboard) have no local row and are ignored
     Refund.objects.filter(stripe_refund_id=refund.get("id")).update(status=status)
+
+
+def list_transactions(*, status=None, date_from=None, date_to=None):
+    """ Every payment, newest first, with its guest, card, receipt and amount refunded so far.
+
+    Args:
+        status: only payments with this ``Payment.Status``.
+        date_from: only payments started on or after this date.
+        date_to: only payments started on or before this date.
+    """
+    payments = (
+        Payment.objects.select_related("guest", "payment_method")
+        .prefetch_related("receipt_set")
+        .annotate(refunded=Sum(
+            "refund__amount",
+            filter=Q(refund__status=Refund.Status.SUCCEEDED),
+            default=Decimal(0),
+        ))
+        .order_by("-created_at", "-id")
+    )
+    if status:
+        payments = payments.filter(status=status)
+    if date_from:
+        payments = payments.filter(created_at__date__gte=date_from)
+    if date_to:
+        payments = payments.filter(created_at__date__lte=date_to)
+    return payments

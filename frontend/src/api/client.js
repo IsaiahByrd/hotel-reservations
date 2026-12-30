@@ -25,10 +25,11 @@ export class ApiError extends Error {
 /**
  * Sends one request and parses the JSON reply. Never throws for HTTP error statuses.
  * @param {string} path API path such as `/api/v1/bookings/`
- * @param {{method?: string, body?: unknown, token?: string|null}} [options]
+ * @param {{method?: string, body?: unknown, token?: string|null, as?: 'json'|'blob'}} [options]
+ *   `as: 'blob'` reads a successful reply as a file, e.g. a CSV export
  * @returns {Promise<{response: Response, data: any}>}
  */
-export async function send(path, { method = 'GET', body, token } = {}) {
+export async function send(path, { method = 'GET', body, token, as = 'json' } = {}) {
   const headers = { Accept: 'application/json' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (token) headers.Authorization = `Bearer ${token}`
@@ -44,9 +45,23 @@ export async function send(path, { method = 'GET', body, token } = {}) {
     throw new ApiError('Could not reach the server. Check your connection and try again.', 0)
   }
 
-  // non-JSON replies (e.g. an HTML error page) become null
-  const data = await response.json().catch(() => null)
+  // error replies are JSON even for downloads; non-JSON ones (e.g. an HTML error page) become null
+  const data =
+    as === 'blob' && response.ok ? await response.blob() : await response.json().catch(() => null)
   return { response, data }
+}
+
+/**
+ * Builds a query string from filters, leaving out empty ones.
+ * @param {Record<string, unknown>} values e.g. `{status: 'failed', date_from: ''}`
+ * @returns {string} e.g. `status=failed`
+ */
+export function queryString(values) {
+  const params = new URLSearchParams()
+  for (const [name, value] of Object.entries(values)) {
+    if (value !== '' && value !== null && value !== undefined) params.set(name, String(value))
+  }
+  return params.toString()
 }
 
 /**
@@ -69,6 +84,34 @@ export async function publicRequest(path, options = {}) {
  * @returns {Promise<any>} the parsed reply
  */
 export async function apiRequest(path, options = {}) {
+  return sendAsUser(path, options)
+}
+
+/**
+ * Downloads a file from the API as the logged-in user, e.g. a CSV export. A plain link can't
+ * be used because the request needs the access token.
+ * @param {string} path
+ * @param {string} filename name the browser saves the file as
+ * @returns {Promise<void>}
+ * @throws {ApiError} if the server refuses, with its message
+ */
+export async function apiDownload(path, filename) {
+  const file = await sendAsUser(path, { as: 'blob' })
+  const url = URL.createObjectURL(file)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+/**
+ * Sends a request with the access token, refreshing it once if it has expired.
+ * @param {string} path
+ * @param {{method?: string, body?: unknown, as?: 'json'|'blob'}} options
+ * @returns {Promise<any>} the parsed reply
+ */
+async function sendAsUser(path, options) {
   const auth = useAuthStore()
   let { response, data } = await send(path, { ...options, token: auth.accessToken })
 

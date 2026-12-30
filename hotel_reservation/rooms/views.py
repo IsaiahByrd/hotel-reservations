@@ -45,6 +45,15 @@ def list_or_create_rooms(request):
         return Response(room, status=HTTP_201_CREATED)
 
 
+@api_view(["POST"])
+@permission_classes([CanManageRooms])
+def add_rooms(request):
+    """ Add rooms on a floor; they get the floor's lowest free numbers. """
+
+    rooms = services.add_rooms(request.data, context=_request_context(request))
+    return Response(rooms, status=HTTP_201_CREATED)
+
+
 @api_view(["GET", "PUT", "PATCH", "DELETE"])
 @permission_classes([CanManageRooms])
 def manage_room_details(request, pk: int):

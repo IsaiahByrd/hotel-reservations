@@ -7,6 +7,7 @@ import stripe
 from booking.models import Booking
 from booking.services import cancel_booking
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -15,6 +16,7 @@ from rest_framework.test import APIClient
 from rooms.models import Room, RoomType
 
 from payment.models import Payment, PaymentMethod, Receipt, Refund, StripeCustomer
+from payment.serializers import TransactionSerializer
 
 
 @override_settings(STRIPE_SECRET_KEY="sk_test_unit_test", STRIPE_CURRENCY="usd")
@@ -401,3 +403,108 @@ class PaymentEndpointTests(TestCase):
 
         self.assertEqual(response.status_code, 204)
         self.assertFalse(PaymentMethod.objects.filter(pk=method.pk).exists())
+
+
+@override_settings(STRIPE_CURRENCY="usd")
+class TransactionHistoryTests(TestCase):
+    """ Administrators' transaction history and its CSV export; no Stripe calls are made. """
+
+    @classmethod
+    def setUpTestData(cls):
+        user_model = get_user_model()
+        cls.admin = user_model.objects.create_user(username="admin", email="admin@example.com", password="pw")
+        cls.admin.groups.add(Group.objects.get_or_create(name="Administrator")[0])
+        cls.manager = user_model.objects.create_user(username="manager", email="manager@example.com", password="pw")
+        cls.manager.groups.add(Group.objects.get_or_create(name="Manager")[0])
+        cls.guest = user_model.objects.create_user(
+            username="ada", email="ada@example.com", password="pw", first_name="Ada", last_name="Lovelace"
+        )
+        cls.guest.groups.add(Group.objects.get_or_create(name="Guest")[0])
+
+        room_type = RoomType.objects.create(name="Double", description="", max_guests=2, base_price=Decimal(100))
+        room = Room.objects.create(room_type=room_type, room_number="101", available=True)
+        today = timezone.localdate()
+        cls.booking = Booking.objects.create(
+            guest=cls.guest, room=room, room_type=room_type, num_guests=2, total_price=Decimal("200.00"),
+            check_in=today + timedelta(days=5), check_out=today + timedelta(days=7),
+        )
+        card = PaymentMethod.objects.create(
+            user=cls.guest,
+            stripe_customer=StripeCustomer.objects.create(user=cls.guest, customer_id="cus_1"),
+            stripe_payment_method_id="pm_1", card_brand="visa", last_four="4242", exp_month=12, exp_year=30,
+        )
+        cls.failed = Payment.objects.create(
+            guest=cls.guest, booking=cls.booking, idempotency_key="k1", stripe_payment_intent_id="pi_failed",
+            amount=Decimal("200.00"), status=Payment.Status.FAILED,
+        )
+        cls.paid = Payment.objects.create(
+            guest=cls.guest, booking=cls.booking, payment_method=card, idempotency_key="k2",
+            stripe_payment_intent_id="pi_paid", amount=Decimal("200.00"), status=Payment.Status.SUCCEEDED,
+        )
+        Receipt.objects.create(payment=cls.paid, receipt_id="ch_1", receipt_url="https://pay.stripe.com/r/1")
+        # only refunds that went through count toward the amount refunded
+        Refund.objects.create(payment=cls.paid, stripe_refund_id="re_1", amount=Decimal("200.00"),
+                              status=Refund.Status.SUCCEEDED)
+        Refund.objects.create(payment=cls.paid, stripe_refund_id="re_2", amount=Decimal("50.00"),
+                              status=Refund.Status.FAILED)
+        Payment.objects.filter(pk=cls.failed.pk).update(created_at=timezone.now() - timedelta(days=3))
+
+    def setUp(self):
+        self.client = APIClient()
+        self.client.force_authenticate(self.admin)
+
+    def test_lists_every_payment_newest_first_with_card_receipt_and_refunds(self):
+        response = self.client.get(reverse("transactions"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([row["id"] for row in response.data], [self.paid.pk, self.failed.pk])
+        paid = response.data[0]
+        self.assertEqual(paid["guest_username"], "ada")
+        self.assertEqual(paid["guest_name"], "Ada Lovelace")
+        self.assertEqual(paid["booking"], self.booking.pk)
+        self.assertEqual((paid["amount"], paid["currency"], paid["refunded"]), ("200.00", "USD", "200.00"))
+        self.assertEqual((paid["card_brand"], paid["last_four"]), ("visa", "4242"))
+        self.assertEqual(paid["receipt_url"], "https://pay.stripe.com/r/1")
+        failed = response.data[1]
+        self.assertEqual((failed["status"], failed["refunded"]), ("failed", "0.00"))
+        self.assertIsNone(failed["card_brand"])
+        self.assertIsNone(failed["receipt_url"])
+
+    def test_filters_by_status_and_date(self):
+        response = self.client.get(reverse("transactions"), {"status": "failed"})
+        self.assertEqual([row["id"] for row in response.data], [self.failed.pk])
+
+        today = timezone.localdate().isoformat()
+        response = self.client.get(reverse("transactions"), {"date_from": today, "date_to": today})
+        self.assertEqual([row["id"] for row in response.data], [self.paid.pk])
+
+    def test_bad_filters_return_400(self):
+        for bad in ({"status": "lost"}, {"date_from": "soon"}, {"date_from": "2027-01-02", "date_to": "2027-01-01"}):
+            with self.subTest(bad):
+                self.assertEqual(self.client.get(reverse("transactions"), bad).status_code, 400)
+
+    def test_only_administrators_see_transactions(self):
+        for user in (self.guest, self.manager):
+            self.client.force_authenticate(user)
+            with self.subTest(user.username):
+                self.assertEqual(self.client.get(reverse("transactions")).status_code, 403)
+                self.assertEqual(self.client.get(reverse("transactions-export")).status_code, 403)
+
+    def test_exports_the_filtered_history_as_csv(self):
+        response = self.client.get(reverse("transactions-export"), {"status": "succeeded"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "text/csv")
+        self.assertIn('filename="transactions.csv"', response["Content-Disposition"])
+        lines = response.content.decode().splitlines()
+        self.assertEqual(lines[0], ",".join(TransactionSerializer.Meta.fields))
+        self.assertEqual(len(lines), 2)
+        self.assertIn(",ada,Ada Lovelace,200.00,USD,succeeded,200.00,visa,4242,https://pay.stripe.com/r/1,pi_paid", lines[1])
+
+    def test_csv_neutralizes_formulas_typed_by_guests(self):
+        self.guest.first_name = "=HYPERLINK(evil)"
+        self.guest.save()
+
+        response = self.client.get(reverse("transactions-export"), {"status": "succeeded"})
+
+        self.assertIn("'=HYPERLINK(evil) Lovelace", response.content.decode())

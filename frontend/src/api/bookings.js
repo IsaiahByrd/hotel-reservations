@@ -2,7 +2,7 @@
  * Booking-related API calls.
  * @module api/bookings
  */
-import { apiRequest } from '@/api/client'
+import { apiRequest, queryString } from '@/api/client'
 
 /**
  * @typedef {object} AvailableRoomType
@@ -105,9 +105,8 @@ export const BOOKING_FILTERS = Object.freeze([
  * @returns {Promise<Booking[]>} newest check-in first unless sorted
  */
 export function searchBookings(filters) {
-  const params = new URLSearchParams()
-  for (const name of BOOKING_FILTERS) if (filters[name]) params.set(name, filters[name])
-  return apiRequest(`/api/v1/bookings/?${params}`)
+  const known = Object.fromEntries(BOOKING_FILTERS.map((name) => [name, filters[name]]))
+  return apiRequest(`/api/v1/bookings/?${queryString(known)}`)
 }
 
 /**
